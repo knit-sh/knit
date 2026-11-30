@@ -827,6 +827,13 @@ _knit_sched_write_jobscript() {
         # Pass the experiment's .knit down: the jump below moves the compute-side
         # cwd away from the experiment root, so it can no longer be derived.
         printf 'export _KNIT_PREFIX=%q\n' "${_KNIT_PREFIX}"
+        # Carry the as-invoked experiment directory across the scheduler boundary
+        # (the scheduler does not inherit the login environment). The job re-execs
+        # the experiment by its RESOLVED path, so the re-entered script's own $0
+        # is the symlink target and can no longer derive this directory; the
+        # export lets global.sh keep the original value, which a nested `knit run`
+        # launch then cd's into so its MPI workers find knit.sh too.
+        printf 'export KNIT_SCRIPT_DIR=%q\n' "${KNIT_SCRIPT_DIR}"
         # Re-enter from the directory the experiment was invoked from (where
         # knit.sh sits beside it) so a bare `source knit.sh` resolves, then have
         # the framework jump to the job directory once sourcing completes (see

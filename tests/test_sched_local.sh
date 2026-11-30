@@ -60,6 +60,9 @@ teardown() {
     grep -Fxq "export KNIT_SOURCE_COMMAND=submit" "${script}"
     grep -Fxq "export KNIT_SETUP_PREFIX=/setups/s1" "${script}"
     grep -Fxq "export _KNIT_PREFIX=${_KNIT_PREFIX}" "${script}"
+    # Carry the as-invoked script directory so the re-entered experiment (and a
+    # nested `knit run`) keeps resolving a bare `source knit.sh`.
+    grep -Fxq "export KNIT_SCRIPT_DIR=/fake" "${script}"
     # Re-enter from the script's directory (where knit.sh sits) and jump to the
     # job directory once the framework has been sourced.
     grep -Fxq "cd /fake" "${script}"

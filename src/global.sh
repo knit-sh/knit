@@ -130,11 +130,19 @@ KNIT_SCRIPT_PATH="$(realpath "$0" 2>/dev/null || printf '%s' "$0")"
 # examples/<x>/exp.sh -> the tutorial source under docs/source/_code), its
 # resolved directory is the symlink target's directory, which need not hold
 # knit.sh. The symlink's own directory does (knit.sh sits beside exp.sh), so the
-# cd must use the as-invoked location. Captured at load time, before any cd.
+# cd must use the as-invoked location.
+#
+# EXPORTED and honored-if-inherited so it survives every re-entry. A re-executed
+# experiment is invoked by its resolved path (KNIT_SCRIPT_PATH), so its own $0 is
+# the symlink target — recomputing from that would wrongly yield the target's
+# directory. Carrying the original value through the environment (the job script
+# exports it; nested `knit run` / drain re-entries inherit it) keeps every level
+# pointed at the directory that actually holds knit.sh. Captured at load time,
+# before any cd, only when not already set by an outer invocation.
 # ------------------------------------------------------------------------------
-declare -g KNIT_SCRIPT_DIR
+declare -gx KNIT_SCRIPT_DIR
 # shellcheck disable=SC2034 # used when re-executing the experiment (sched/app/drain)
-KNIT_SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" >/dev/null 2>&1 && pwd)"
+KNIT_SCRIPT_DIR="${KNIT_SCRIPT_DIR:-$(cd -- "$(dirname -- "$0")" >/dev/null 2>&1 && pwd)}"
 [[ -n "${KNIT_SCRIPT_DIR}" ]] || KNIT_SCRIPT_DIR="$(dirname -- "$0")"
 
 # ------------------------------------------------------------------------------
