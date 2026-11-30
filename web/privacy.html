@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — Knit</title>
+  <meta name="description" content="How the knit.sh website uses Google Analytics and cookies.">
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="knit-logo-simple.svg">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="analytics.css">
+</head>
+<body>
+  <header class="hero hero--compact">
+    <a href="/" aria-label="Knit home">
+      <img class="hero__logo" src="knit-logo-dark.svg" alt="Knit">
+    </a>
+  </header>
+
+  <main>
+    <section class="section">
+      <div class="section__inner">
+        <h1 class="section__title">Privacy Policy</h1>
+        <p class="section__lead">
+          This page tells you what data the knit.sh website collects, and how to
+          control it.
+        </p>
+
+        <h2>What we collect</h2>
+        <p>
+          The knit.sh website uses Google Analytics 4, a service from Google.
+          Google Analytics collects data only after you select <strong>Accept</strong>
+          in the cookie banner. It does not collect data before you accept.
+        </p>
+        <p>When active, Google Analytics records:</p>
+        <ul>
+          <li>the pages you visit and the time you spend on them;</li>
+          <li>your approximate location (country and city), from your IP address;</li>
+          <li>your browser type, device type, and operating system;</li>
+          <li>the website or link that sent you to knit.sh.</li>
+        </ul>
+        <p>
+          Google Analytics 4 does not store your full IP address. We do not
+          collect your name, email address, or other personal details. We do not
+          sell your data, and we do not use it for advertising.
+        </p>
+
+        <h2>Cookies and storage</h2>
+        <p>
+          After you accept, Google Analytics sets cookies (for example
+          <code>_ga</code>) to count repeat visits. The website also stores your
+          consent choice in your browser, under the key
+          <code>knit-analytics-consent</code>, so that it does not show the
+          banner again. If you decline, the website sets no analytics cookies.
+        </p>
+
+        <h2>Your choice</h2>
+        <p>
+          Your consent is the legal basis for this data collection. You can
+          change your choice at any time. The button below clears your stored
+          choice and reloads the page, so the banner appears again.
+        </p>
+        <p>
+          <button class="btn btn--primary" type="button" id="reset-consent">
+            Change your cookie choice
+          </button>
+        </p>
+        <p>
+          To remove analytics cookies that Google already set, clear the cookies
+          for knit.sh in your browser settings.
+        </p>
+
+        <h2>Google</h2>
+        <p>
+          Google processes this data as described in the
+          <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.
+          To learn how Google uses data from sites that use its services, see
+          <a href="https://policies.google.com/technologies/partner-sites">How Google uses information from sites or apps that use our services</a>.
+        </p>
+
+        <h2>Contact</h2>
+        <p>
+          For questions about this policy, open an issue on the
+          <a href="https://github.com/knit-sh/knit">Knit GitHub repository</a>.
+        </p>
+
+        <p class="section__lead">Last updated: 30 November 2026.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>&copy; 2026&ndash;2026 UChicago Argonne, LLC &middot;
+      <a href="https://github.com/knit-sh/knit/blob/main/LICENSE">MIT License</a>
+    </p>
+  </footer>
+
+  <script>
+    // Clear the stored consent choice and reload so the banner appears again.
+    document.getElementById("reset-consent").addEventListener("click", function () {
+      try { localStorage.removeItem("knit-analytics-consent"); } catch (e) {}
+      location.reload();
+    });
+  </script>
+  <!-- Cookie-consent-gated Google Analytics (shared with the docs). -->
+  <script src="analytics.js" defer></script>
+</body>
+</html>

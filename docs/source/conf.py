@@ -111,7 +111,11 @@ html_favicon = "_static/knit-logo-simple.svg"
 # lives at the root); html_baseurl makes canonical links reflect that location.
 html_baseurl = "https://knit.sh/docs/"
 html_static_path = ["_static"]
-html_css_files = ["custom.css"]
+# analytics.css/.js render a cookie-consent banner and load Google Analytics
+# only after the visitor accepts; the theme's own google_analytics_id option is
+# deliberately not used because it would load GA without that consent gate.
+html_css_files = ["custom.css", "analytics.css"]
+html_js_files = ["analytics.js"]
 
 html_theme_options = {
     "repository_url": "https://github.com/knit-sh/knit",
