@@ -111,7 +111,11 @@ html_favicon = "_static/knit-logo-simple.svg"
 # lives at the root); html_baseurl makes canonical links reflect that location.
 html_baseurl = "https://knit.sh/docs/"
 html_static_path = ["_static"]
-html_css_files = ["custom.css"]
+# analytics.css/.js render a cookie-consent banner and load Google Analytics
+# only after the visitor accepts; the theme's own google_analytics_id option is
+# deliberately not used because it would load GA without that consent gate.
+html_css_files = ["custom.css", "analytics.css"]
+html_js_files = ["analytics.js"]
 
 html_theme_options = {
     "repository_url": "https://github.com/knit-sh/knit",
@@ -123,6 +127,9 @@ html_theme_options = {
     # pygments_style / pygments_dark_style, so the styles must be set here too.
     "pygments_light_style": "knit-light",
     "pygments_dark_style": "knit-dark",
+    # Keep the privacy policy reachable from every docs page (the landing page
+    # links it from its own footer). The policy lives at the site root.
+    "extra_footer": '<p><a href="/privacy.html">Privacy</a></p>',
 }
 
 # -- Breathe (Doxygen integration) --------------------------------------------
