@@ -640,25 +640,42 @@ _tune_pilot_job() {
 # group onto that allocation instead of the batch scheduler. The jobs were frozen
 # with --setup cnnenv at prepare time, so the pilot itself declares no setup.
 #
+# The body is resumable. If the scheduler kills the pilot before the group is
+# done, some jobs stay "running" or "submitting" (the hard kill gave them no time
+# to record a terminal state) and some are "killed". `job reconcile` corrects the
+# stuck states; `job reset` returns the killed jobs to "prepared"; `submit drain`
+# then releases every prepared job. All three are no-ops on a clean first run, so
+# the body behaves the same whether it starts the sweep or resumes it. To finish a
+# sweep the walltime cut short, submit the same pilot again.
+#
+# `--max-inflight` is sized to the allocation, not passed as a flag: the body
+# counts its own nodes with `knit_job_hostnames | wc -l` and keeps one single-node
+# `train` in flight per node, so the whole allocation works at once.
+#
 # Prepare the group at one node per job, then submit the pilot over as many nodes
-# as the concurrency needs (--max-inflight packs that many jobs onto the nodes):
+# as you want to run at once:
 #   ./cnn.sh sweep -- prepare --group grid --setup cnnenv --nodes 1 \
 #       -- train --data cifar --dataset cifar10 \
 #          --num-blocks '{2,3,4}' --kernel-size '{3,5}'
-#   ./cnn.sh submit --nodes 2 --wait -- sweep-pilot --group grid --max-inflight 2
+#   ./cnn.sh submit --nodes 2 --wait -- sweep-pilot --group grid
 # -----------------------------------------------------------------------------
 @job "sweep-pilot" "Drain a prepared job group inside one pilot allocation."
 @without_setup
 @with_pilot
-@with_optional "group:string"         "grid" "Prepared job group to drain onto the pilot."
-@with_optional "max-inflight:integer" "2"    "Jobs to keep in flight on the pilot's nodes."
+@with_optional "group:string" "grid" "Prepared job group to drain onto the pilot."
 _sweep_pilot_job() {
+    local group nodes
+    group="$(knit_get_parameter group "$@")"
+    # One single-node `train` per allocated node: size the drain to the node count.
+    nodes="$(knit_job_hostnames | wc -l)"
+    # Resume safely: fix any job a prior kill left stuck, re-queue the killed ones,
+    # then drain. All three are no-ops when there is nothing to do.
+    knit job reconcile --group "${group}"
+    knit job reset     --group "${group}"
     # Inside the pilot allocation the daemon is live, so the `knit submit` that
     # `submit drain` issues for each prepared job is packed onto this allocation's
     # nodes rather than sent to the batch scheduler.
-    knit submit drain \
-        $(knit_forward_parameter_as --group        group        "$@") \
-        $(knit_forward_parameter_as --max-inflight max-inflight "$@")
+    knit submit drain --group "${group}" --max-inflight "${nodes}"
 }
 @done
 
