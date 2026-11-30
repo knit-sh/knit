@@ -298,51 +298,6 @@ is interrupted, the finished jobs stay recorded and the unreleased ones stay
 it left off. This prepare-then-drain shape is the backbone of the rest of the
 part.
 
-.. _tutorial-part3-setups:
-
-Setups for real machines --- matching the accelerator
------------------------------------------------------
-
-The ``cnnenv`` setup in Step 1 let uv resolve whatever PyTorch its defaults
-picked --- fine on a laptop. A real machine adds one requirement: the environment
-must match the accelerator, a CPU wheel on a login node, a CUDA wheel on an
-NVIDIA node, or the vendor XPU build on an Intel GPU node. Only *where PyTorch
-comes from* changes; the program, the job, the sweep, and the campaign are
-identical everywhere.
-
-The complete experiment expresses that as three small setups, each built by the
-uv plugin. Two are **hermetic**: ``@with_uv_env`` takes an inline ``pyproject``
-and uv resolves the whole stack --- ``cifar-cnn`` included --- on a managed
-Python it downloads itself, so nothing depends on the system interpreter. The
-``[[tool.uv.index]]`` block pins ``torch`` and ``torchvision`` to a specific
-PyTorch wheel index, and that one line is the only difference between the CPU and
-NVIDIA builds:
-
-.. knit-code:: ../_code/cnn_full.sh
-   :language: bash
-   :start-after: # START setup-cpu
-   :end-before: # END setup-cpu
-
-``cnnenv-cuda`` is the same ``pyproject`` with the CUDA wheel index
-(``.../whl/cu121``) in place of ``.../whl/cpu``, so it is not repeated here.
-
-A hermetic environment is the wrong tool when the machine already ships a tuned
-PyTorch in a site module that a PyPI wheel would bypass. Aurora is one such
-machine: its ``frameworks`` module provides an Intel-XPU torch. There the setup
-is **layered** instead --- ``@with_uv_layered`` builds the virtual environment
-against that module's Python (``--system-site-packages``), and
-``@with_uv_no_deps`` installs ``cifar-cnn`` without pulling a PyPI torch over the
-module's build:
-
-.. knit-code:: ../_code/cnn_full.sh
-   :language: bash
-   :start-after: # START setup-xpu
-   :end-before: # END setup-xpu
-
-All three pin ``TMPDIR`` to the node-local ``/tmp`` for the AF_UNIX reason noted
-in Step 1, and all three declare the same role with
-``@provides_setup_role "cnnenv"``.
-
 .. _tutorial-part3-step6:
 
 Step 6 --- Run the sweep inside a pilot job
@@ -623,10 +578,11 @@ recorded run that led to it.
 The complete experiment (Part III)
 ----------------------------------
 
-Here is the whole experiment in one file --- the setup, the resource, the
-eight-parameter ``train`` job and the ``cifar-cnn-train`` app it launches through
-``knit run``, and the two pilots (``sweep-pilot`` for the grid, ``tune-pilot``
-for the campaign). Save it as ``exp.sh`` next to a copy of ``knit.sh``:
+Here is the whole experiment in one file --- the three accelerator-matched
+``cnnenv`` setups, the resource, the eight-parameter ``train`` job and the
+``cifar-cnn-train`` app it launches through ``knit run``, and the two pilots
+(``sweep-pilot`` for the grid, ``tune-pilot`` for the campaign). Save it as
+``exp.sh`` next to a copy of ``knit.sh``:
 
 .. knit-code:: ../_code/cnn_full.sh
    :language: bash
@@ -639,7 +595,7 @@ by provisioning the experiment, fetching the data, and building the environment:
 
    $ ./exp.sh bootstrap  # on a cluster, add --profile <machine>
    $ ./exp.sh fetch --name cifar -- cifar --uncompress
-   $ ./exp.sh setup --name cnnenv -- cnnenv
+   $ ./exp.sh setup --name cnnenv -- cnnenv-cpu   # or -cuda / -xpu; see the appendix
 
 **The grid sweep.** Prepare the product once, then drain it. The grid can be run
 two ways --- straight on the machine's scheduler, or packed into one pilot
@@ -705,3 +661,70 @@ On a laptop there are no pilots at all: use form (a) throughout --- ``prepare``
 (no ``--backend``) freezes the local backend and ``submit drain`` /
 ``ax optimize`` run the jobs directly on the one host. The experiment script never
 changes --- only whether you route the work through a pilot does.
+
+.. _tutorial-part3-setups:
+
+Appendix: setups for real machines
+----------------------------------
+
+The listing above builds the environment with one of three ``cnnenv`` setups,
+chosen to match the machine's accelerator. Only *where PyTorch comes from*
+changes between machines --- a CPU wheel on a login node, a CUDA wheel on an
+NVIDIA node, or the vendor XPU build on an Intel GPU node; the program, the job,
+the sweep, and the campaign are identical everywhere.
+
+Two of the three setups are **hermetic**: ``@with_uv_env`` takes an inline
+``pyproject`` and uv resolves the whole stack --- ``cifar-cnn`` included --- on a
+managed Python it downloads itself, so nothing depends on the system interpreter.
+The ``[[tool.uv.index]]`` block pins ``torch`` and ``torchvision`` to a specific
+PyTorch wheel index, and that one line is the only difference between the CPU and
+NVIDIA builds:
+
+.. knit-code:: ../_code/cnn_full.sh
+   :language: bash
+   :start-after: # START setup-cpu
+   :end-before: # END setup-cpu
+
+``cnnenv-cuda`` is the same ``pyproject`` with the CUDA wheel index
+(``.../whl/cu121``) in place of ``.../whl/cpu``, so it is not repeated here.
+
+A hermetic environment is the wrong tool when the machine already ships a tuned
+PyTorch in a site module that a PyPI wheel would bypass. Aurora is one such
+machine: its ``frameworks`` module provides an Intel-XPU torch. There the setup
+is **layered** instead --- ``@with_uv_layered`` builds the virtual environment
+against that module's Python (``--system-site-packages``), and
+``@with_uv_no_deps`` installs ``cifar-cnn`` without pulling a PyPI torch over the
+module's build:
+
+.. knit-code:: ../_code/cnn_full.sh
+   :language: bash
+   :start-after: # START setup-xpu
+   :end-before: # END setup-xpu
+
+All three pin ``TMPDIR`` to the node-local ``/tmp`` for the AF_UNIX reason noted
+in Step 1, and all three declare the same role with
+``@provides_setup_role "cnnenv"``. That shared role is what makes the three setups
+interchangeable. A job usually
+pins one exact setup *type* --- ``@with_setup "cnnenv-cuda"`` would accept only a
+``cnnenv-cuda`` instance, which would force a different ``train`` job per machine.
+Instead ``train`` requires the *role*, and it does so with the very same
+``@with_setup "cnnenv"`` line it has carried since Step 1. In Step 1 ``cnnenv``
+was a setup *type*; here it is a *role* that three setups provide.
+``@with_setup`` matches either: it accepts any instance whose type **is**
+``cnnenv`` *or* which **provides the** ``cnnenv`` **role**. The job declaration is
+untouched, yet it now runs under whichever of the three a machine built.
+
+The portability story is then one setup choice per site: build the type that fits
+the machine, name the instance ``cnnenv``, and every ``--setup cnnenv`` downstream
+is unchanged ---
+
+.. code-block:: console
+
+   $ ./exp.sh setup --name cnnenv -- cnnenv-cpu    # laptop / CPU login node
+   $ ./exp.sh setup --name cnnenv -- cnnenv-cuda   # NVIDIA GPU node
+   $ ./exp.sh setup --name cnnenv -- cnnenv-xpu    # Intel GPU node (Aurora)
+
+--- while the ``train`` job, the sweep, and the campaign stay the same across all
+of them. Provenance still records the concrete instance that ran, not the role, so
+a reproducer always sees the real environment. The *Provide a setup role* recipe
+in the Stitch Guide covers the general pattern.
