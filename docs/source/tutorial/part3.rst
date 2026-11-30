@@ -298,6 +298,51 @@ is interrupted, the finished jobs stay recorded and the unreleased ones stay
 it left off. This prepare-then-drain shape is the backbone of the rest of the
 part.
 
+.. _tutorial-part3-setups:
+
+Setups for real machines --- matching the accelerator
+-----------------------------------------------------
+
+The ``cnnenv`` setup in Step 1 let uv resolve whatever PyTorch its defaults
+picked --- fine on a laptop. A real machine adds one requirement: the environment
+must match the accelerator, a CPU wheel on a login node, a CUDA wheel on an
+NVIDIA node, or the vendor XPU build on an Intel GPU node. Only *where PyTorch
+comes from* changes; the program, the job, the sweep, and the campaign are
+identical everywhere.
+
+The complete experiment expresses that as three small setups, each built by the
+uv plugin. Two are **hermetic**: ``@with_uv_env`` takes an inline ``pyproject``
+and uv resolves the whole stack --- ``cifar-cnn`` included --- on a managed
+Python it downloads itself, so nothing depends on the system interpreter. The
+``[[tool.uv.index]]`` block pins ``torch`` and ``torchvision`` to a specific
+PyTorch wheel index, and that one line is the only difference between the CPU and
+NVIDIA builds:
+
+.. knit-code:: ../_code/cnn_full.sh
+   :language: bash
+   :start-after: # START setup-cpu
+   :end-before: # END setup-cpu
+
+``cnnenv-cuda`` is the same ``pyproject`` with the CUDA wheel index
+(``.../whl/cu121``) in place of ``.../whl/cpu``, so it is not repeated here.
+
+A hermetic environment is the wrong tool when the machine already ships a tuned
+PyTorch in a site module that a PyPI wheel would bypass. Aurora is one such
+machine: its ``frameworks`` module provides an Intel-XPU torch. There the setup
+is **layered** instead --- ``@with_uv_layered`` builds the virtual environment
+against that module's Python (``--system-site-packages``), and
+``@with_uv_no_deps`` installs ``cifar-cnn`` without pulling a PyPI torch over the
+module's build:
+
+.. knit-code:: ../_code/cnn_full.sh
+   :language: bash
+   :start-after: # START setup-xpu
+   :end-before: # END setup-xpu
+
+All three pin ``TMPDIR`` to the node-local ``/tmp`` for the AF_UNIX reason noted
+in Step 1, and all three declare the same role with
+``@provides_setup_role "cnnenv"``.
+
 .. _tutorial-part3-step6:
 
 Step 6 --- Run the sweep inside a pilot job
