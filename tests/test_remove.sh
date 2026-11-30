@@ -18,9 +18,11 @@ teardown() {
 # kind markers) the resolvers read, covering one table of every kind: a setup
 # type with two builds sharing an instance name, a resource, two completed job
 # submissions in a group with their body rows, a run, an app, a plain command, and
-# a wrapper. Three extra bare jobs (J3 running, J4 submitted, J5 prepared, in
-# their own "solo" group and with no body rows) exercise the non-terminal-job
-# refusal without disturbing the graph the other tests read.
+# a wrapper. Four extra bare jobs with no body rows: J3 running, J4 submitted, J5
+# prepared (all type "live", in their own "solo" group) exercise the non-terminal-
+# job refusal, and J6 (type stored as "sweep_pilot", state killed) a submission
+# that died before recording a body row -- all without disturbing the graph the
+# other tests read.
 #
 # The provenance graph reproduces worked examples 1-3 of the design for J1's tree:
 #   S1 (setup) --used_by--> J1 (jobs)      D1 (resource) --used_by--> J1
@@ -31,7 +33,7 @@ teardown() {
 # tree is just J2 --call--> R2.
 _seed_remove_db() {
     _knit_sqlite3 "
-        CREATE TABLE jobs (id TEXT, name TEXT, \"group\" TEXT, state TEXT);
+        CREATE TABLE jobs (id TEXT, name TEXT, job TEXT, \"group\" TEXT, state TEXT);
         CREATE TABLE runs (id TEXT, app TEXT);
         CREATE TABLE artifacts (id TEXT, path TEXT, type TEXT);
         CREATE TABLE \"setup:juliaenv\" (id TEXT, name TEXT, directory TEXT);
@@ -44,11 +46,12 @@ _seed_remove_db() {
             target_id TEXT, target_name TEXT, edge_type TEXT,
             start_time INTEGER, end_time INTEGER, alias TEXT);
         INSERT INTO jobs VALUES
-            ('J1','render','batch','completed'),
-            ('J2','render','batch','completed'),
-            ('J3','live','solo','running'),
-            ('J4','live','solo','submitted'),
-            ('J5','live','solo','prepared');
+            ('J1','render','render','batch','completed'),
+            ('J2','render','render','batch','completed'),
+            ('J3','live','live','solo','running'),
+            ('J4','live','live','solo','submitted'),
+            ('J5','live','live','solo','prepared'),
+            ('J6','pilot','sweep_pilot','solo','killed');
         INSERT INTO runs VALUES ('U1','julia');
         INSERT INTO artifacts VALUES ('P1','frame.png','file');
         INSERT INTO \"setup:juliaenv\" VALUES
@@ -144,8 +147,8 @@ _seed_failed_fixture() {
 _seed_failed_body_fixture() {
     _knit_sqlite3 "
         INSERT INTO jobs VALUES
-            ('JF','failjob','solo','completed'),
-            ('JS','failjob','solo','completed');
+            ('JF','failjob','failjob','solo','completed'),
+            ('JS','failjob','failjob','solo','completed');
         CREATE TABLE failjob (id TEXT, __exit_status__ INTEGER);
         INSERT INTO failjob VALUES ('BF',1),('BS',0);
         INSERT INTO runs VALUES ('UF','failapp'),('US','failapp');
@@ -479,12 +482,22 @@ _fs_fixture() {
     [ "${ids[0]}" = "D1" ]
 }
 
-@test "resolve job --type returns the submissions of the type via the call edge" {
+@test "resolve job --type returns the submissions of the type from the jobs table" {
     local -a ids=()
     _knit_remove_resolve_selection ids job --type render
     [ "${#ids[@]}" -eq 2 ]
     _in J1 "${ids[@]}"
     _in J2 "${ids[@]}"
+}
+
+@test "resolve job --type reaches a bodyless submission and normalizes hyphens" {
+    # J6 has no body row and no "call" edge (it died before recording one); its
+    # type is stored as the normalized "sweep_pilot". The resolver must still find
+    # it from the jobs table, and "--type sweep-pilot" must normalize to match.
+    local -a ids=()
+    _knit_remove_resolve_selection ids job --type sweep-pilot
+    [ "${#ids[@]}" -eq 1 ]
+    [ "${ids[0]}" = "J6" ]
 }
 
 @test "resolve run --type matches the launched app column" {

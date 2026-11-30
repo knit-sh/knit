@@ -33,15 +33,34 @@ _stub_roots() {
         CREATE TABLE jobs (id TEXT, state TEXT);
         INSERT INTO foo VALUES ('F_ok',0),('F_fail',2),('F_null',NULL),('F_unknown','');
         INSERT INTO runs VALUES ('U_ok','a',0),('U_fail','a',7);
-        INSERT INTO jobs VALUES ('J1','completed');
+        INSERT INTO jobs VALUES ('J_ok','completed'),('J_fail','failed');
     "
     local -a got=()
     _knit_remove_failed_ids got
     local sorted
     sorted=$(printf '%s\n' "${got[@]}" | sort | tr '\n' ' ')
-    # Only genuine non-zero integers: 0, NULL, the empty migration value, and the
-    # column-less jobs table are all excluded.
-    [ "${sorted}" = "F_fail U_fail " ]
+    # Only genuine non-zero integers (0, NULL and the empty migration value are
+    # excluded), plus the jobs the scheduler reconciled to state "failed" -- which
+    # carry no exit status (the jobs table has none), so they come from the jobs
+    # table directly, not the __exit_status__ scan.
+    [ "${sorted}" = "F_fail J_fail U_fail " ]
+}
+
+@test "_knit_remove_failed_ids_of_kind job reaches a reconcile-failed bodyless submission" {
+    # A job hard-killed mid-body records no body row (so no __exit_status__ to
+    # scan) and reconcile flips its stranded submission to state "failed". The
+    # job-kind failed set must still reach it from the jobs table.
+    _knit_sqlite3 "
+        CREATE TABLE jobs (id TEXT, name TEXT, job TEXT, \"group\" TEXT, state TEXT);
+        INSERT INTO jobs VALUES
+            ('J_done','a','t','g','completed'),
+            ('J_fail','b','t','g','failed');
+    "
+    _KNIT_DB_REGISTERED_TABLES[jobs]=submit
+    local -a ids=()
+    _knit_remove_failed_ids_of_kind ids job
+    [ "${#ids[@]}" -eq 1 ]
+    [ "${ids[0]}" = "J_fail" ]
 }
 
 @test "_knit_remove_failed_ids is empty when nothing failed" {

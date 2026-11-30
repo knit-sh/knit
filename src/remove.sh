@@ -406,13 +406,18 @@ _knit_remove_resolve_by_name() {
 #
 # Resolve a --type selector (every instance of a type) to a starting id set. For
 # setup/resource the type is the per-command table (setup:<type> / resource:<type>),
-# so this selects every row in it. For a job the type is the job-body table; the
-# starting ids are the job submissions (jobs rows) whose body rows live in that
-# table, reached by the "call" edge from the submission to its body. For a run the
+# so this selects every row in it. For a job the starting ids are the submissions
+# (jobs rows) whose recorded "job" type matches, read straight from the jobs table:
+# every submission has an eager jobs row, so this also reaches a job that died
+# before recording a body row (and so has no "call" edge to walk up). For a run the
 # type is the launched app: the runs rows whose "app" column matches (their app
 # body rows follow through the run -> run:<app> call edge in the closure). For a
 # plain command the type is the command's own table, selected whole. No match is
 # fatal.
+#
+# The type is normalized (hyphens folded to underscores) before use, because every
+# storage site (job/app/setup/resource/command) records its type under that
+# canonical form, so "--type sweep-pilot" resolves the same as "--type sweep_pilot".
 #
 # @param[out] __knit_ret Name of the array to fill with the starting ids.
 # @param[in] kind The entity kind (setup, resource, job, run, or command).
@@ -421,7 +426,8 @@ _knit_remove_resolve_by_name() {
 _knit_remove_resolve_by_type() {
     # shellcheck disable=SC2178 # nameref to the caller's array
     local -n __knit_ret=$1; shift
-    local kind="$1" type="$2"
+    local kind="$1"
+    local type; _knit_name_normalize type "$2"
     __knit_ret=()
     local -a out=()
     local ident
@@ -435,9 +441,9 @@ _knit_remove_resolve_by_type() {
             _knit_remove_append_ids out "SELECT id FROM ${ident};"
             ;;
         job)
-            _knit_db_sql_ident ident "${type}"
+            local type_esc; _knit_sql_escape type_esc "${type}"
             _knit_remove_append_ids out \
-                "SELECT DISTINCT source_id FROM ${_KNIT_PROV_TABLE} WHERE edge_type='call' AND source_id != '' AND target_id IN (SELECT id FROM ${ident});"
+                "SELECT id FROM ${_KNIT_JOBS_TABLE} WHERE job='${type_esc}';"
             ;;
         run)
             local type_esc; _knit_sql_escape type_esc "${type}"
@@ -1899,6 +1905,12 @@ _knit_remove_failed_ids() {
     mapfile -t tables < <(_knit_sqlite3 \
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';")
     _knit_remove_append_failed_ids out "${tables[@]}"
+    # The jobs table carries no exit status (it is carved out of exit-status
+    # recording), so a submission stranded at state "failed" by reconcile is
+    # invisible to the scan above; add those rows so "remove --failed" matches
+    # "remove job --failed".
+    _knit_remove_append_ids out \
+        "SELECT id FROM ${_KNIT_JOBS_TABLE} WHERE state='failed';"
     __knit_ret=("${out[@]}")
 }
 
@@ -1929,7 +1941,14 @@ _knit_remove_failed_ids_of_kind() {
     case "${kind}" in
         job)
             _knit_remove_failed_ids_body_mapped mapped job
-            __knit_ret=("${mapped[@]}")
+            # A job hard-killed mid-body records no body row, so the exit-status
+            # scan in _knit_remove_failed_ids_body_mapped cannot see it. Reconcile
+            # honestly flips such a stranded submission to state "failed"; union
+            # those rows in so "remove job --failed" reaches them too.
+            local -a state_failed=()
+            _knit_remove_append_ids state_failed \
+                "SELECT id FROM ${_KNIT_JOBS_TABLE} WHERE state='failed';"
+            __knit_ret=("${mapped[@]}" "${state_failed[@]}")
             return 0 ;;
         run)
             _knit_remove_failed_ids_body_mapped mapped app
