@@ -549,10 +549,10 @@ by validation accuracy, each with its parameters:
 .. code-block:: console
 
    $ ./exp.sh inspect --group tune
-   nb  ks  bc  bs   act   lr        acc
-   --  --  --  ---  ----  --------  ----
-   4   3   64  128  gelu  0.012345  78.4
-   3   5   64  128  relu  0.009801  77.1
+   nb  ks  bc  bs   act   lr      acc   secs
+   --  --  --  ---  ----  ------  ----  -----
+   4   3   64  128  gelu  0.0123  78.4  512.3
+   3   5   64  128  relu  0.0098  77.1  498.7
    ...
 
 The query behind it shows how Knit's provenance ties the pieces together. Each
@@ -560,10 +560,13 @@ The query behind it shows how Knit's provenance ties the pieces together. Each
 row, but the ``--group`` label lives on the ``jobs`` row of the ``submit`` that
 launched the run --- a different row. Knit draws a ``call`` edge from that
 ``jobs`` row to the ``train`` body it invoked, so instead of a hand-written JOIN
-the Cypher pattern ``(j:jobs)-[:call]->(t:train)`` *is* the join: match the path,
+the Cypher pattern ``(j:jobs)-[c:call]->(t:train)`` *is* the join: match the path,
 filter the ``jobs`` row by ``group``, and return the ``train`` row's columns
 ranked by accuracy. (``group`` is a SQL keyword, so the Cypher backtick-quotes
-it.)
+it.) Binding the edge as ``c`` makes the graph query as expressive as SQL for
+*computed* columns: ``round(t.lr, 4)`` tidies the learning rate, and the ``call``
+edge carries the call's start and end times, so ``round(c.end_time -
+c.start_time, 1)`` reports each run's wall-time in seconds alongside its score.
 
 ``inspect`` ranks within one group. To pick the single best across *everything*
 tried --- grid and campaign alike --- a one-line query over the whole ``train``

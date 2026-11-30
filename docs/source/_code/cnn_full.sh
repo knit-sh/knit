@@ -274,8 +274,10 @@ _tune_pilot_job() {
 # Rank a group's training runs by validation accuracy without a hand-written SQL
 # JOIN. `knit query graph` follows the provenance PATH instead: the `call` edge
 # from each group `jobs` row (submit's row, carrying the --group label) to the
-# `train` body row that recorded the parameters and val_accuracy. (`group` is a
-# SQL keyword, so it is backtick-quoted in the Cypher.)
+# `train` body row that recorded the parameters and val_accuracy. Binding the
+# edge as `c` lets the same query project computed columns too: `round()` tidies
+# `lr`, and the call edge's `end_time - start_time` is the run's wall-time in
+# seconds. (`group` is a SQL keyword, so it is backtick-quoted in the Cypher.)
 # START inspect
 @command "inspect" "Rank a group's training runs by validation accuracy."
 @with_optional "group:string" "tune" "Sweep group or campaign name to rank (e.g. grid, tune)."
@@ -283,15 +285,16 @@ _inspect_cmd() {
     local group
     group="$(knit_get_parameter group "$@")"
     knit query graph --format column --header --exec "
-        MATCH (j:jobs)-[:call]->(t:train)
+        MATCH (j:jobs)-[c:call]->(t:train)
         WHERE j.\`group\` = '${group}'
         RETURN t.num_blocks   AS nb,
                t.kernel_size   AS ks,
                t.base_channels AS bc,
                t.batch_size    AS bs,
                t.activation    AS act,
-               t.lr            AS lr,
-               t.val_accuracy  AS acc
+               round(t.lr, 4)  AS lr,
+               t.val_accuracy  AS acc,
+               round(c.end_time - c.start_time, 1) AS secs
         ORDER BY t.val_accuracy DESC"
 }
 @done
