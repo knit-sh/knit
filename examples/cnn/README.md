@@ -185,3 +185,71 @@ there was no double-booking:
         AND b.started_at < a.ended_at
       WHERE a.job = 'train' AND b.job = 'train'"
 ```
+
+### 8. Optimize — Bayesian search over the full parameter set
+
+The grid in Step 5 swept two parameters. A good architecture depends on more than
+two. When the full parameter set is too large to enumerate (the cartesian product
+runs to thousands of trainings), hand it to the **ax** plugin: it builds a model of
+how the parameters affect accuracy and proposes the next architecture to try, so it
+converges in dozens of trainings instead of thousands. It drives the *same* `train`
+job; only the choice of the next parameters changes.
+
+First record a *campaign*. This runs no trials — it names the objective and its
+direction (`--objective val_accuracy --maximize`), the lifetime trial budget
+(`--max-trials`), a quasi-random warm-up (`--sobol-trials`), and a `--seed`. The
+downstream is an ordinary `submit -- train` line, with `@domain` on each parameter
+to search and a fixed value on the rest:
+
+```bash
+./exp.sh ax prepare --campaign tune --objective val_accuracy --maximize \
+    --max-trials 40 --sobol-trials 8 --seed 1 \
+    -- submit --setup cnnenv -- train --data cifar \
+       --num-blocks @domain --base-channels @domain --kernel-size @domain \
+       --dropout @domain --activation @domain --residual @domain \
+       --lr @domain --batch-size @domain
+```
+
+Then run the loop inside a pilot, exactly as the sweep in Step 5 — the `tune-pilot`
+body calls `ax optimize --max-inflight N`, so every trial it submits packs onto the
+pilot's allocation. Set `--max-inflight` equal to `--nodes` (one node per trial, as
+in the sweep):
+
+```bash
+./exp.sh submit --nodes 4 --queue preemptable --walltime 06:00:00 \
+    -- tune-pilot --campaign tune --max-inflight 4
+```
+
+The optimizer runs in a private uv-backed environment built during bootstrap. The
+campaign is **resumable**: if the scheduler kills the pilot before the budget is
+spent, submit the same pilot at the same `--campaign` again — ax keeps the trials
+already done and continues the rest. (Unlike the grid in Step 5, no `job reset` is
+needed; ax tracks its own trials.)
+
+A campaign of many trials wants hours of walltime, so the `debug` queues (capped at
+one hour, and at two nodes on Polaris and Aurora) are too small here. Pick a queue
+that allows a long run at a few nodes:
+
+| Platform | Scheduler flags |
+|---|---|
+| Polaris | `--nodes 4 --queue preemptable --walltime 06:00:00` (`preemptable`: 1–10 nodes, up to 72 h) |
+| Aurora | `--nodes 4 --queue debug-scaling --walltime 01:00:00` (`debug-scaling`: 2–256 nodes, 1 h) |
+| Improv | `--nodes 4 --queue compute --walltime 06:00:00` (`compute` is the default: up to 805 nodes, 72 h) |
+| Perlmutter | `--nodes 4 --walltime 06:00:00` (default `regular` QOS: 48 h; use a GPU allocation) |
+
+> On Aurora no queue gives both a small node count and a long walltime: every queue
+> except `prod` (which needs ≥256 nodes) caps at one hour. Use `debug-scaling` to
+> widen parallelism instead — raise `--nodes` and match `--max-inflight` to it, so
+> more trials run per hour — and lean on the resume behavior above to finish the
+> budget across several one-hour pilots.
+> Trial run times also spread widely — a small `--batch-size` does more steps per
+> epoch, and a large `--base-channels` or `--num-blocks` makes a heavier network —
+> so size `--max-trials` and the walltime for the slow end of the range.
+
+To run the loop on the login node instead — submitting each trial as its own
+scheduler job rather than packing them into a pilot — skip the pilot and call
+`ax optimize` directly:
+
+```bash
+./exp.sh ax optimize --campaign tune
+```
