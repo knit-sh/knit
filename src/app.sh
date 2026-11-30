@@ -314,7 +314,7 @@ _knit_run() {
         # re-export as a second variable, duplicating the one documented in
         # main.sh.
         _KNIT_JUMP_TO_DIR="${PWD}"; export _KNIT_JUMP_TO_DIR
-        cd "$(dirname "${KNIT_SCRIPT_PATH}")" \
+        cd "${KNIT_SCRIPT_DIR}" \
             || knit_fatal "cannot cd to the experiment script directory"
         _knit_launch_exec "${resolved_backend}" launch_opts -- \
             "${KNIT_SCRIPT_PATH}" _run -- "${app_name}" "${app_args[@]}"

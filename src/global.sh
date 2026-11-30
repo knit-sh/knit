@@ -120,6 +120,24 @@ declare -g KNIT_SCRIPT_PATH
 KNIT_SCRIPT_PATH="$(realpath "$0" 2>/dev/null || printf '%s' "$0")"
 
 # ------------------------------------------------------------------------------
+# @var KNIT_SCRIPT_DIR
+#
+# Absolute directory of the experiment script AS INVOKED, with the script's own
+# final symlink left unresolved (only the directory path is canonicalized). This
+# is the directory a re-executed experiment cd's into so a bare `source knit.sh`
+# resolves, and it is deliberately NOT `dirname KNIT_SCRIPT_PATH`: that path is
+# realpath-resolved, so when the experiment is launched through a symlink (e.g.
+# examples/<x>/exp.sh -> the tutorial source under docs/source/_code), its
+# resolved directory is the symlink target's directory, which need not hold
+# knit.sh. The symlink's own directory does (knit.sh sits beside exp.sh), so the
+# cd must use the as-invoked location. Captured at load time, before any cd.
+# ------------------------------------------------------------------------------
+declare -g KNIT_SCRIPT_DIR
+# shellcheck disable=SC2034 # used when re-executing the experiment (sched/app/drain)
+KNIT_SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" >/dev/null 2>&1 && pwd)"
+[[ -n "${KNIT_SCRIPT_DIR}" ]] || KNIT_SCRIPT_DIR="$(dirname -- "$0")"
+
+# ------------------------------------------------------------------------------
 # @var _KNIT_IS_BOOTSTRAPPING
 #
 # Set to "true" when the first argument passed to the experiment script is

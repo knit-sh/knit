@@ -45,6 +45,7 @@ teardown() {
 
 @test "write_jobscript emits shebang, prefixes, cd and exec lines" {
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
     local jobdir="${_KNIT_TEST_TMPDIR}/jd"
     mkdir -p "${jobdir}"
     declare -A o
@@ -68,6 +69,7 @@ teardown() {
 
 @test "write_jobscript omits source exports when source id is empty" {
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
     local jobdir="${_KNIT_TEST_TMPDIR}/jd_nosrc"
     mkdir -p "${jobdir}"
     declare -A o
@@ -82,6 +84,7 @@ teardown() {
 
 @test "write_jobscript %q-quotes arguments containing spaces" {
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
     local jobdir="${_KNIT_TEST_TMPDIR}/jd2"
     mkdir -p "${jobdir}"
     declare -A o
@@ -95,6 +98,7 @@ teardown() {
 
 @test "write_jobscript emits no scheduler directives for the local backend" {
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
     local jobdir="${_KNIT_TEST_TMPDIR}/jd3"
     mkdir -p "${jobdir}"
     declare -A o
@@ -193,6 +197,7 @@ teardown() {
     mkdir -p "${setup}"
     printf 'mcenv\n' > "${setup}/.setup.type"
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
 
     _submit_myjob_fn() { :; }
     knit_register_job "myjob" _submit_myjob_fn "test job"
@@ -254,6 +259,7 @@ teardown() {
     mkdir -p "${setup}"
     printf 'mcenv\n' > "${setup}/.setup.type"
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
 
     _submit_myjob_fn() { :; }
     knit_register_job "myjob" _submit_myjob_fn "test job"
@@ -301,6 +307,7 @@ teardown() {
     mkdir -p "${setup}"
     printf 'mcenv\n' > "${setup}/.setup.type"
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
 
     _submit_myjob_fn() { :; }
     knit_register_job "myjob" _submit_myjob_fn "test job"

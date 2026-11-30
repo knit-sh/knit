@@ -48,10 +48,12 @@ _knit_drain_release_next() {
     # A drain run from inside a pilot job body executes with the cwd set to that
     # job's directory, so a bare `source knit.sh` in the re-executed experiment
     # would not resolve from there; cd'ing to the script's directory first makes
-    # the re-entry work regardless of the caller's cwd. The script path is
-    # absolute, so the cd does not affect how it (or the DB) is located.
+    # the re-entry work regardless of the caller's cwd. KNIT_SCRIPT_DIR is the
+    # as-invoked directory (where knit.sh sits beside exp.sh), not the
+    # realpath-resolved one, so a symlinked exp.sh still finds knit.sh; it is
+    # absolute, so the cd does not affect how the script (or the DB) is located.
     local script_dir
-    script_dir="$(dirname "${_KNIT_SCRIPT_PATH}")"
+    script_dir="${KNIT_SCRIPT_DIR}"
     # Probe the queue quietly: on the loop's final (empty) call, submit next would
     # otherwise log "No prepared job to release." right before drain's own
     # end-of-run summary. _KNIT_SUBMIT_NEXT_QUIET suppresses only that benign
