@@ -98,26 +98,28 @@ sub-job), then submit a 2-node pilot whose daemon packs the jobs onto its nodes:
        --num-blocks '{2,3,4}' --kernel-size '{3,5}'
 
 ./exp.sh submit --nodes 2 --queue debug --walltime 01:00:00 \
-    -- sweep-pilot --group grid --max-inflight 2
+    -- sweep-pilot --group grid
 ```
 
-Each `train` job launches the actual training through `knit run`, so with
-`--max-inflight 2` the two concurrent jobs run on **different** allocated nodes:
-the daemon assigns one node to each, and `knit run` places the training on the
-node assigned to its job. This matters because a sub-job's body itself runs on the
-pilot's *launch* node — only the work it launches through `knit run` reaches the
-node the daemon set aside for it. A bare `cifar-cnn` call would keep both jobs on
-the launch node, oversubscribing it while the second node sat idle. (Part III,
-Step 6 of the tutorial covers this placement rule in full.)
+The pilot sizes its concurrency to its allocation — one single-node `train` per
+node — so a 2-node pilot keeps two jobs in flight. Each `train` job launches the
+actual training through `knit run`, so the two concurrent jobs run on
+**different** allocated nodes: the daemon assigns one node to each, and `knit run`
+places the training on the node assigned to its job. This matters because a
+sub-job's body itself runs on the pilot's *launch* node — only the work it
+launches through `knit run` reaches the node the daemon set aside for it. A bare
+`cifar-cnn` call would keep both jobs on the launch node, oversubscribing it while
+the second node sat idle. (Part III, Step 6 of the tutorial covers this placement
+rule in full.)
 
 #### If the pilot runs out of walltime
 
 On a slower machine — for example the CPU-only Improv setup, where each `train`
 job takes much longer than on a GPU — the grid may not finish inside the pilot's
-wall-clock limit. The scheduler then kills the pilot mid-sweep. `job list` shows a
-mix of states: the finished jobs are `completed`, the jobs that were running at the
-kill are `killed`, any job not yet started is still `prepared`, and the pilot row
-itself is `killed`. For example:
+wall-clock limit. The scheduler then kills the pilot mid-sweep, leaving a mix of
+states in `job list`: the finished jobs `completed`, the jobs that were running at
+the kill `killed`, any not-yet-started job still `prepared`, and the pilot row
+itself `killed`. For example:
 
 ```
 01a21c50-b13a-...  train        completed
@@ -129,26 +131,20 @@ itself is `killed`. For example:
 01a21c51-407a-...  sweep_pilot  killed
 ```
 
-To finish the sweep, return the interrupted jobs to `prepared`:
+To finish the sweep, just **resubmit the same pilot**:
 
 ```bash
-# Safety net: resolve any job a hard kill left stuck in "running" or "submitting".
-./exp.sh job reconcile --group grid
-
-# Move the killed (and failed) jobs back to "prepared".
-./exp.sh job reset --group grid
+./exp.sh submit --nodes 2 --queue debug --walltime 01:00:00 \
+    -- sweep-pilot --group grid
 ```
 
-You can then re-issue the earlier `./exp.sh submit ...` command to submit a new pilot
-job. Its internal `knit submit drain` will continue draining any jobs in a `prepare` state.
-
-Repeat until `job list` shows every `train` job `completed`. To avoid the kill in
-the first place on a slow machine, give the pilot more walltime up front (raise
-`--walltime`) or fewer grid points.
-
-Note: the calls to `job reconcile` and `job reset` could have been added at the beginning
-of the sweep-pilot's body, before `submit drain` is called. These two commands are no-ops
-if there is nothing to reconcile or reset.
+The `sweep-pilot` body self-heals before it drains: it runs `job reconcile` (to
+resolve any job a hard kill left stuck in `running`/`submitting`) and `job reset`
+(to return the `killed` jobs to `prepared`), then `submit drain` releases every
+prepared job. All three are no-ops on a clean run, so the same command both starts
+the sweep and resumes it. Repeat until `job list` shows every `train` job
+`completed`. To avoid the kill in the first place on a slow machine, give the
+pilot more walltime up front (raise `--walltime`) or use fewer grid points.
 
 ### 6. Inspect — read the results back
 
