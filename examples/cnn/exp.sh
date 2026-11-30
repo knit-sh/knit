@@ -688,36 +688,36 @@ _sweep_pilot_job() {
 #   ./cnn.sh ax show --campaign tune    # objective, budget, best, and the command
 #
 # For the per-run numbers, this experiment ships an `inspect` command so you do
-# not have to write SQL by hand. It ranks one group's runs (a sweep group like
+# not have to write a query by hand. It ranks one group's runs (a sweep group like
 # `grid`, or a campaign name like `tune`) by validation accuracy, with each run's
-# parameters and wall time:
+# parameters:
 #   ./cnn.sh inspect --group grid
 #   ./cnn.sh inspect --group tune
 #
-# The query behind it joins two tables. Each `train` run records its parameters and
-# val_accuracy in the `train` table. A sweep point or an ax trial is launched
-# through `submit`, so its group label lives on the `jobs` row, not the `train`
-# row. The two rows have different ids, tied together by a `call` edge in the
-# `__provenance__` table (the submit job calls the train body); the join walks
-# that edge, and the run's wall time comes from the edge's start/end times.
+# Rather than a hand-written SQL JOIN across two tables, `inspect` uses
+# `knit query graph` to follow the provenance PATH. Each `train` run records its
+# parameters and val_accuracy on its own `train` row; the sweep/ax trial that
+# launched it is a `submit`, whose `jobs` row carries the --group label. Knit
+# draws a `call` edge from that `jobs` row to the `train` body it invoked, so the
+# Cypher `(j:jobs)-[:call]->(t:train)` is the join: match the path, filter the
+# jobs row by group, and return the train row's columns. (`group` is a SQL
+# keyword, so it is quoted with backticks in the Cypher.)
 # -----------------------------------------------------------------------------
 @command "inspect" "Rank a group's training runs by validation accuracy."
 @with_optional "group:string" "tune" "Sweep group or campaign name to rank (e.g. grid, tune)."
 _inspect_cmd() {
     local group
     group="$(knit_get_parameter group "$@")"
-    knit query sql --format column --header --exec "
-        SELECT t.num_blocks   AS nb,
+    knit query graph --format column --header --exec "
+        MATCH (j:jobs)-[:call]->(t:train)
+        WHERE j.\`group\` = '${group}'
+        RETURN t.num_blocks   AS nb,
                t.kernel_size   AS ks,
                t.base_channels AS bc,
                t.batch_size    AS bs,
                t.activation    AS act,
-               round(t.lr, 4)  AS lr,
-               t.val_accuracy  AS acc,
-               CAST(CAST(p.end_time AS REAL) - CAST(p.start_time AS REAL) AS INT) AS secs
-        FROM train t
-        JOIN __provenance__ p ON p.target_id = t.id AND p.edge_type = 'call'
-        WHERE p.source_id IN (SELECT id FROM jobs WHERE \"group\" = '${group}')
+               t.lr            AS lr,
+               t.val_accuracy  AS acc
         ORDER BY t.val_accuracy DESC"
 }
 @done

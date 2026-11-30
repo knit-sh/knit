@@ -271,28 +271,27 @@ _tune_pilot_job() {
 @done
 
 # --- Command: inspect -------------------------------------------------------
-# Rank a group's training runs by validation accuracy without hand-written SQL.
-# The query joins the `train` table (parameters + val_accuracy) to the `jobs`
-# rows that carry the group label, tied by the `call` edge submit records in
-# __provenance__; the run's wall time comes from that edge's start/end times.
+# Rank a group's training runs by validation accuracy without a hand-written SQL
+# JOIN. `knit query graph` follows the provenance PATH instead: the `call` edge
+# from each group `jobs` row (submit's row, carrying the --group label) to the
+# `train` body row that recorded the parameters and val_accuracy. (`group` is a
+# SQL keyword, so it is backtick-quoted in the Cypher.)
 # START inspect
 @command "inspect" "Rank a group's training runs by validation accuracy."
 @with_optional "group:string" "tune" "Sweep group or campaign name to rank (e.g. grid, tune)."
 _inspect_cmd() {
     local group
     group="$(knit_get_parameter group "$@")"
-    knit query sql --format column --header --exec "
-        SELECT t.num_blocks   AS nb,
+    knit query graph --format column --header --exec "
+        MATCH (j:jobs)-[:call]->(t:train)
+        WHERE j.\`group\` = '${group}'
+        RETURN t.num_blocks   AS nb,
                t.kernel_size   AS ks,
                t.base_channels AS bc,
                t.batch_size    AS bs,
                t.activation    AS act,
-               round(t.lr, 4)  AS lr,
-               t.val_accuracy  AS acc,
-               CAST(CAST(p.end_time AS REAL) - CAST(p.start_time AS REAL) AS INT) AS secs
-        FROM train t
-        JOIN __provenance__ p ON p.target_id = t.id AND p.edge_type = 'call'
-        WHERE p.source_id IN (SELECT id FROM jobs WHERE \"group\" = '${group}')
+               t.lr            AS lr,
+               t.val_accuracy  AS acc
         ORDER BY t.val_accuracy DESC"
 }
 @done

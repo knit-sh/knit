@@ -535,10 +535,39 @@ The search is done; now let's read the answer back. ``ax show`` summarizes a cam
    opt-id:     tune
    command:    submit --setup cnnenv -- train --data cifar --num-blocks @domain ...
 
-That gives the best *score*, but we asked a question about an *architecture*.
-Every ``train`` run recorded its parameters and accuracy in the ``train`` table
-(as in Part I), so a one-line query returns the winning configuration --- the best
-of everything we tried, grid and campaign alike:
+``ax show`` stops at the campaign's best *score*. To see which architectures ran
+and how they compare, the experiment ships an ``inspect`` command, to answer the common
+"rank the runs" question. It uses a ``knit query graph`` Cypher query to rank one
+group's runs --- a sweep group like ``grid`` or a campaign name like ``tune`` ---
+by validation accuracy, each with its parameters:
+
+.. knit-code:: ../_code/cnn_full.sh
+   :language: bash
+   :start-after: # START inspect
+   :end-before: # END inspect
+
+.. code-block:: console
+
+   $ ./exp.sh inspect --group tune
+   nb  ks  bc  bs   act   lr        acc
+   --  --  --  ---  ----  --------  ----
+   4   3   64  128  gelu  0.012345  78.4
+   3   5   64  128  relu  0.009801  77.1
+   ...
+
+The query behind it shows how Knit's provenance ties the pieces together. Each
+``train`` run records its parameters and ``val_accuracy`` on its own ``train``
+row, but the ``--group`` label lives on the ``jobs`` row of the ``submit`` that
+launched the run --- a different row. Knit draws a ``call`` edge from that
+``jobs`` row to the ``train`` body it invoked, so instead of a hand-written JOIN
+the Cypher pattern ``(j:jobs)-[:call]->(t:train)`` *is* the join: match the path,
+filter the ``jobs`` row by ``group``, and return the ``train`` row's columns
+ranked by accuracy. (``group`` is a SQL keyword, so the Cypher backtick-quotes
+it.)
+
+``inspect`` ranks within one group. To pick the single best across *everything*
+tried --- grid and campaign alike --- a one-line query over the whole ``train``
+table does it (every run recorded its parameters there, as in Part I):
 
 .. code-block:: console
 
