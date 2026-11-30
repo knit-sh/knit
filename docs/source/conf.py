@@ -127,6 +127,9 @@ html_theme_options = {
     # pygments_style / pygments_dark_style, so the styles must be set here too.
     "pygments_light_style": "knit-light",
     "pygments_dark_style": "knit-dark",
+    # Keep the privacy policy reachable from every docs page (the landing page
+    # links it from its own footer). The policy lives at the site root.
+    "extra_footer": '<p><a href="/privacy.html">Privacy</a></p>',
 }
 
 # -- Breathe (Doxygen integration) --------------------------------------------
