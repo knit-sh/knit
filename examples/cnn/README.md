@@ -27,10 +27,10 @@ or more for the pilots, up to each platform's limit for their respective queues)
 
 | Platform | smoke + grid sweep | ax campaign (long) |
 |---|---|---|
-| Improv | `--queue debug` | `--queue compute --walltime 06:00:00` |
+| Improv | `--queue debug --walltime 01:00:00` | `--queue compute --walltime 06:00:00` |
 | Polaris | `--queue debug --walltime 01:00:00` | `--queue preemptable --walltime 06:00:00` |
 | Aurora | `--queue debug --walltime 01:00:00` | `--queue debug-scaling --walltime 01:00:00` |
-| Perlmutter | `--queue debug` | `--walltime 06:00:00` (default `regular`) |
+| Perlmutter | `--queue debug --walltime 01:00:00` | `--queue regular --walltime 06:00:00` |
 
 Notes:
 - **Perlmutter**: add `--db-lock mkdir` to `bootstrap` (GPFS home; `flock` fails from
