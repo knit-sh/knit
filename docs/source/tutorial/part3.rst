@@ -535,10 +535,42 @@ The search is done; now let's read the answer back. ``ax show`` summarizes a cam
    opt-id:     tune
    command:    submit --setup cnnenv -- train --data cifar --num-blocks @domain ...
 
-That gives the best *score*, but we asked a question about an *architecture*.
-Every ``train`` run recorded its parameters and accuracy in the ``train`` table
-(as in Part I), so a one-line query returns the winning configuration --- the best
-of everything we tried, grid and campaign alike:
+``ax show`` stops at the campaign's best *score*. To see which architectures ran
+and how they compare, the experiment ships an ``inspect`` command, to answer the common
+"rank the runs" question. It uses a ``knit query graph`` Cypher query to rank one
+group's runs --- a sweep group like ``grid`` or a campaign name like ``tune`` ---
+by validation accuracy, each with its parameters:
+
+.. knit-code:: ../_code/cnn_full.sh
+   :language: bash
+   :start-after: # START inspect
+   :end-before: # END inspect
+
+.. code-block:: console
+
+   $ ./exp.sh inspect --group tune
+   nb  ks  bc  bs   act   lr      acc   secs
+   --  --  --  ---  ----  ------  ----  -----
+   4   3   64  128  gelu  0.0123  78.4  512.3
+   3   5   64  128  relu  0.0098  77.1  498.7
+   ...
+
+The query behind it shows how Knit's provenance ties the pieces together. Each
+``train`` run records its parameters and ``val_accuracy`` on its own ``train``
+row, but the ``--group`` label lives on the ``jobs`` row of the ``submit`` that
+launched the run --- a different row. Knit draws a ``call`` edge from that
+``jobs`` row to the ``train`` body it invoked, so instead of a hand-written JOIN
+the Cypher pattern ``(j:jobs)-[c:call]->(t:train)`` *is* the join: match the path,
+filter the ``jobs`` row by ``group``, and return the ``train`` row's columns
+ranked by accuracy. (``group`` is a SQL keyword, so the Cypher backtick-quotes
+it.) Binding the edge as ``c`` makes the graph query as expressive as SQL for
+*computed* columns: ``round(t.lr, 4)`` tidies the learning rate, and the ``call``
+edge carries the call's start and end times, so ``round(c.end_time -
+c.start_time, 1)`` reports each run's wall-time in seconds alongside its score.
+
+``inspect`` ranks within one group. To pick the single best across *everything*
+tried --- grid and campaign alike --- a one-line query over the whole ``train``
+table does it (every run recorded its parameters there, as in Part I):
 
 .. code-block:: console
 
@@ -578,10 +610,11 @@ recorded run that led to it.
 The complete experiment (Part III)
 ----------------------------------
 
-Here is the whole experiment in one file --- the setup, the resource, the
-eight-parameter ``train`` job and the ``cifar-cnn-train`` app it launches through
-``knit run``, and the two pilots (``sweep-pilot`` for the grid, ``tune-pilot``
-for the campaign). Save it as ``exp.sh`` next to a copy of ``knit.sh``:
+Here is the whole experiment in one file --- the three accelerator-matched
+``cnnenv`` setups, the resource, the eight-parameter ``train`` job and the
+``cifar-cnn-train`` app it launches through ``knit run``, and the two pilots
+(``sweep-pilot`` for the grid, ``tune-pilot`` for the campaign). Save it as
+``exp.sh`` next to a copy of ``knit.sh``:
 
 .. knit-code:: ../_code/cnn_full.sh
    :language: bash
@@ -594,7 +627,7 @@ by provisioning the experiment, fetching the data, and building the environment:
 
    $ ./exp.sh bootstrap  # on a cluster, add --profile <machine>
    $ ./exp.sh fetch --name cifar -- cifar --uncompress
-   $ ./exp.sh setup --name cnnenv -- cnnenv
+   $ ./exp.sh setup --name cnnenv -- cnnenv-cpu   # or -cuda / -xpu; see the appendix
 
 **The grid sweep.** Prepare the product once, then drain it. The grid can be run
 two ways --- straight on the machine's scheduler, or packed into one pilot
@@ -660,3 +693,70 @@ On a laptop there are no pilots at all: use form (a) throughout --- ``prepare``
 (no ``--backend``) freezes the local backend and ``submit drain`` /
 ``ax optimize`` run the jobs directly on the one host. The experiment script never
 changes --- only whether you route the work through a pilot does.
+
+.. _tutorial-part3-setups:
+
+Appendix: setups for real machines
+----------------------------------
+
+The listing above builds the environment with one of three ``cnnenv`` setups,
+chosen to match the machine's accelerator. Only *where PyTorch comes from*
+changes between machines --- a CPU wheel on a login node, a CUDA wheel on an
+NVIDIA node, or the vendor XPU build on an Intel GPU node; the program, the job,
+the sweep, and the campaign are identical everywhere.
+
+Two of the three setups are **hermetic**: ``@with_uv_env`` takes an inline
+``pyproject`` and uv resolves the whole stack --- ``cifar-cnn`` included --- on a
+managed Python it downloads itself, so nothing depends on the system interpreter.
+The ``[[tool.uv.index]]`` block pins ``torch`` and ``torchvision`` to a specific
+PyTorch wheel index, and that one line is the only difference between the CPU and
+NVIDIA builds:
+
+.. knit-code:: ../_code/cnn_full.sh
+   :language: bash
+   :start-after: # START setup-cpu
+   :end-before: # END setup-cpu
+
+``cnnenv-cuda`` is the same ``pyproject`` with the CUDA wheel index
+(``.../whl/cu121``) in place of ``.../whl/cpu``, so it is not repeated here.
+
+A hermetic environment is the wrong tool when the machine already ships a tuned
+PyTorch in a site module that a PyPI wheel would bypass. Aurora is one such
+machine: its ``frameworks`` module provides an Intel-XPU torch. There the setup
+is **layered** instead --- ``@with_uv_layered`` builds the virtual environment
+against that module's Python (``--system-site-packages``), and
+``@with_uv_no_deps`` installs ``cifar-cnn`` without pulling a PyPI torch over the
+module's build:
+
+.. knit-code:: ../_code/cnn_full.sh
+   :language: bash
+   :start-after: # START setup-xpu
+   :end-before: # END setup-xpu
+
+All three pin ``TMPDIR`` to the node-local ``/tmp`` for the AF_UNIX reason noted
+in Step 1, and all three declare the same role with
+``@provides_setup_role "cnnenv"``. That shared role is what makes the three setups
+interchangeable. A job usually
+pins one exact setup *type* --- ``@with_setup "cnnenv-cuda"`` would accept only a
+``cnnenv-cuda`` instance, which would force a different ``train`` job per machine.
+Instead ``train`` requires the *role*, and it does so with the very same
+``@with_setup "cnnenv"`` line it has carried since Step 1. In Step 1 ``cnnenv``
+was a setup *type*; here it is a *role* that three setups provide.
+``@with_setup`` matches either: it accepts any instance whose type **is**
+``cnnenv`` *or* which **provides the** ``cnnenv`` **role**. The job declaration is
+untouched, yet it now runs under whichever of the three a machine built.
+
+The portability story is then one setup choice per site: build the type that fits
+the machine, name the instance ``cnnenv``, and every ``--setup cnnenv`` downstream
+is unchanged ---
+
+.. code-block:: console
+
+   $ ./exp.sh setup --name cnnenv -- cnnenv-cpu    # laptop / CPU login node
+   $ ./exp.sh setup --name cnnenv -- cnnenv-cuda   # NVIDIA GPU node
+   $ ./exp.sh setup --name cnnenv -- cnnenv-xpu    # Intel GPU node (Aurora)
+
+--- while the ``train`` job, the sweep, and the campaign stay the same across all
+of them. Provenance still records the concrete instance that ran, not the role, so
+a reproducer always sees the real environment. The *Provide a setup role* recipe
+in the Stitch Guide covers the general pattern.

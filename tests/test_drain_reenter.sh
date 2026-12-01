@@ -18,6 +18,9 @@ setup() {
     _SCRIPT_DIR="${_KNIT_TEST_TMPDIR}/exp"
     mkdir -p "${_SCRIPT_DIR}"
     _KNIT_SCRIPT_PATH="${_SCRIPT_DIR}/exp.sh"
+    # The re-entry cd's to KNIT_SCRIPT_DIR (the as-invoked script directory),
+    # which here is the fake experiment's own directory.
+    KNIT_SCRIPT_DIR="${_SCRIPT_DIR}"
     cat > "${_KNIT_SCRIPT_PATH}" <<EOF
 #!/usr/bin/env bash
 if [[ "\$1 \$2" == "submit next" ]]; then

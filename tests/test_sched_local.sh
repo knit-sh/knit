@@ -45,6 +45,7 @@ teardown() {
 
 @test "write_jobscript emits shebang, prefixes, cd and exec lines" {
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
     local jobdir="${_KNIT_TEST_TMPDIR}/jd"
     mkdir -p "${jobdir}"
     declare -A o
@@ -59,6 +60,9 @@ teardown() {
     grep -Fxq "export KNIT_SOURCE_COMMAND=submit" "${script}"
     grep -Fxq "export KNIT_SETUP_PREFIX=/setups/s1" "${script}"
     grep -Fxq "export _KNIT_PREFIX=${_KNIT_PREFIX}" "${script}"
+    # Carry the as-invoked script directory so the re-entered experiment (and a
+    # nested `knit run`) keeps resolving a bare `source knit.sh`.
+    grep -Fxq "export KNIT_SCRIPT_DIR=/fake" "${script}"
     # Re-enter from the script's directory (where knit.sh sits) and jump to the
     # job directory once the framework has been sourced.
     grep -Fxq "cd /fake" "${script}"
@@ -68,6 +72,7 @@ teardown() {
 
 @test "write_jobscript omits source exports when source id is empty" {
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
     local jobdir="${_KNIT_TEST_TMPDIR}/jd_nosrc"
     mkdir -p "${jobdir}"
     declare -A o
@@ -82,6 +87,7 @@ teardown() {
 
 @test "write_jobscript %q-quotes arguments containing spaces" {
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
     local jobdir="${_KNIT_TEST_TMPDIR}/jd2"
     mkdir -p "${jobdir}"
     declare -A o
@@ -95,6 +101,7 @@ teardown() {
 
 @test "write_jobscript emits no scheduler directives for the local backend" {
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
     local jobdir="${_KNIT_TEST_TMPDIR}/jd3"
     mkdir -p "${jobdir}"
     declare -A o
@@ -193,6 +200,7 @@ teardown() {
     mkdir -p "${setup}"
     printf 'mcenv\n' > "${setup}/.setup.type"
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
 
     _submit_myjob_fn() { :; }
     knit_register_job "myjob" _submit_myjob_fn "test job"
@@ -254,6 +262,7 @@ teardown() {
     mkdir -p "${setup}"
     printf 'mcenv\n' > "${setup}/.setup.type"
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
 
     _submit_myjob_fn() { :; }
     knit_register_job "myjob" _submit_myjob_fn "test job"
@@ -301,6 +310,7 @@ teardown() {
     mkdir -p "${setup}"
     printf 'mcenv\n' > "${setup}/.setup.type"
     KNIT_SCRIPT_PATH="/fake/exp.sh"
+    KNIT_SCRIPT_DIR="/fake"
 
     _submit_myjob_fn() { :; }
     knit_register_job "myjob" _submit_myjob_fn "test job"
