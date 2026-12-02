@@ -876,7 +876,7 @@ _knit_remove_check_terminal_jobs() {
         case "${state}" in
             completed|failed|killed) ;;
             *)
-                knit_fatal "remove: cannot erase job ${id}; its state is \"${state:-unknown}\" (not completed, failed, or killed). Run \"job cancel ${id}\" first."
+                knit_fatal "remove: cannot erase job ${id}; its state is \"${state:-unknown}\" (not completed, failed, or killed). Run \"job cancel --id ${id}\" first."
                 ;;
         esac
     done

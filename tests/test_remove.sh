@@ -864,7 +864,7 @@ _fs_fixture() {
         run _knit_remove_check_terminal_jobs id_table "${j}"
         [ "$status" -ne 0 ] || { echo "state of ${j} should refuse"; false; }
         [[ "${output}" == *"cannot erase job ${j}"* ]]
-        [[ "${output}" == *"job cancel ${j}"* ]]
+        [[ "${output}" == *"job cancel --id ${j}"* ]]
     done
 }
 
@@ -883,14 +883,14 @@ _fs_fixture() {
     run _knit_remove_check_terminal_jobs id_table S1 J3
     [ "$status" -ne 0 ]
     [[ "${output}" == *"cannot erase job J3"* ]]
-    [[ "${output}" == *"job cancel J3"* ]]
+    [[ "${output}" == *"job cancel --id J3"* ]]
 }
 
 @test "remove job --id of a non-terminal job is refused through the body" {
     run _knit_invoke_command "remove" "job" "--id" "J3"
     [ "$status" -ne 0 ]
     [[ "${output}" == *"cannot erase job J3"* ]]
-    [[ "${output}" == *"job cancel J3"* ]]
+    [[ "${output}" == *"job cancel --id J3"* ]]
 }
 
 @test "remove job --id of a completed job with no tty and no --yes declines" {
@@ -1155,7 +1155,7 @@ _fs_fixture() {
     run _knit_invoke_command "remove" "setup" "--id" "S1" "--dry-run"
     [ "$status" -ne 0 ]
     [[ "${output}" == *"cannot erase job J3"* ]]
-    [[ "${output}" == *"job cancel J3"* ]]
+    [[ "${output}" == *"job cancel --id J3"* ]]
 }
 
 # ---------- deletion transaction ----------
