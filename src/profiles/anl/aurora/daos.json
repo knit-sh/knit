@@ -36,7 +36,7 @@
                 "externals": [
                     {
                         "spec": "mpich@5.0.0",
-                        "prefix": "/opt/aurora/26.26.0/spack/unified/1.1.1/install/linux-x86_64/mpich-5.0.0.aurora_test.3c70a61-hlkigtk/"
+                        "prefix": "/opt/aurora/26.26.0/spack/unified/1.1.1/install/linux-x86_64/mpich-5.0.0.aurora_test.3c70a61-pf4hfde/"
                     }
                 ],
                 "buildable": false

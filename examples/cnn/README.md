@@ -29,7 +29,7 @@ or more for the pilots, up to each platform's limit for their respective queues)
 |---|---|---|
 | Improv | `--queue debug --walltime 01:00:00` | `--queue compute --walltime 06:00:00` |
 | Polaris | `--queue debug --walltime 01:00:00` | `--queue preemptable --walltime 06:00:00` |
-| Aurora | `--queue debug --walltime 01:00:00` | `--queue debug-scaling --walltime 01:00:00` |
+| Aurora | `--queue debug --walltime 01:00:00` | `--queue debug-scaling --nodes 4 --walltime 01:00:00` |
 | Perlmutter | `--queue debug --walltime 01:00:00` | `--queue regular --walltime 06:00:00` |
 
 Notes:
