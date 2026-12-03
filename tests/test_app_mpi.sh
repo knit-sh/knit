@@ -14,9 +14,9 @@ setup() {
     unset OMPI_COMM_WORLD_RANK OMPI_COMM_WORLD_SIZE OMPI_COMM_WORLD_LOCAL_RANK
     unset PMI_RANK PMI_SIZE PMI_LOCAL_RANK
     unset SLURM_PROCID SLURM_NTASKS SLURM_LOCALID
-    unset PALS_RANKID PALS_NRANKS PALS_LOCAL_RANKID
+    unset PALS_RANKID PALS_LOCAL_RANKID
     unset FLUX_TASK_RANK FLUX_JOB_SIZE FLUX_TASK_LOCAL_ID
-    unset KNIT_MPI_RANK KNIT_MPI_SIZE KNIT_MPI_LOCAL_RANK
+    unset KNIT_MPI_RANK KNIT_MPI_SIZE KNIT_MPI_LOCAL_RANK KNIT_RUN_WORLD_SIZE
 }
 
 teardown() {
@@ -33,93 +33,112 @@ teardown() {
     [ "${KNIT_MPI_LOCAL_RANK}" = "0" ]
 }
 
-# ---------- per-launcher normalization ----------
+# ---------- per-launcher rank / local-rank normalization ----------
+# Size is not a launcher variable (see the size section below); these pin the
+# per-rank identity each launcher reports, with KNIT_RUN_WORLD_SIZE supplying size.
 
-@test "mpi env: OpenMPI variables are normalized" {
+@test "mpi env: OpenMPI rank/local-rank are normalized" {
     export OMPI_COMM_WORLD_RANK=3
-    export OMPI_COMM_WORLD_SIZE=8
     export OMPI_COMM_WORLD_LOCAL_RANK=1
+    export KNIT_RUN_WORLD_SIZE=8
     _knit_run_normalize_mpi_env
     [ "${KNIT_MPI_RANK}" = "3" ]
     [ "${KNIT_MPI_SIZE}" = "8" ]
     [ "${KNIT_MPI_LOCAL_RANK}" = "1" ]
 }
 
-@test "mpi env: MPICH/PMI variables are normalized" {
+@test "mpi env: MPICH/PMI rank/local-rank are normalized" {
     export PMI_RANK=5
-    export PMI_SIZE=16
     export PMI_LOCAL_RANK=2
+    export KNIT_RUN_WORLD_SIZE=16
     _knit_run_normalize_mpi_env
     [ "${KNIT_MPI_RANK}" = "5" ]
     [ "${KNIT_MPI_SIZE}" = "16" ]
     [ "${KNIT_MPI_LOCAL_RANK}" = "2" ]
 }
 
-@test "mpi env: Slurm srun variables are normalized" {
+@test "mpi env: Slurm srun rank/local-rank are normalized" {
     export SLURM_PROCID=7
-    export SLURM_NTASKS=32
     export SLURM_LOCALID=3
+    export KNIT_RUN_WORLD_SIZE=32
     _knit_run_normalize_mpi_env
     [ "${KNIT_MPI_RANK}" = "7" ]
     [ "${KNIT_MPI_SIZE}" = "32" ]
     [ "${KNIT_MPI_LOCAL_RANK}" = "3" ]
 }
 
-@test "mpi env: PALS variables are normalized" {
+@test "mpi env: PALS rank/local-rank are normalized (no world-size env var)" {
     export PALS_RANKID=4
-    export PALS_NRANKS=64
     export PALS_LOCAL_RANKID=1
+    export KNIT_RUN_WORLD_SIZE=64
     _knit_run_normalize_mpi_env
     [ "${KNIT_MPI_RANK}" = "4" ]
     [ "${KNIT_MPI_SIZE}" = "64" ]
     [ "${KNIT_MPI_LOCAL_RANK}" = "1" ]
 }
 
-@test "mpi env: Flux variables are normalized" {
+@test "mpi env: Flux rank/local-rank are normalized" {
     export FLUX_TASK_RANK=6
-    export FLUX_JOB_SIZE=12
     export FLUX_TASK_LOCAL_ID=2
+    export KNIT_RUN_WORLD_SIZE=12
     _knit_run_normalize_mpi_env
     [ "${KNIT_MPI_RANK}" = "6" ]
     [ "${KNIT_MPI_SIZE}" = "12" ]
     [ "${KNIT_MPI_LOCAL_RANK}" = "2" ]
 }
 
-# ---------- precedence ----------
+# ---------- rank / local-rank precedence ----------
 
-@test "mpi env: OpenMPI takes precedence over PMI and Slurm" {
+@test "mpi env: OpenMPI rank takes precedence over PMI and Slurm" {
     export OMPI_COMM_WORLD_RANK=1
     export PMI_RANK=9
     export SLURM_PROCID=9
-    export OMPI_COMM_WORLD_SIZE=4
-    export PMI_SIZE=9
     export OMPI_COMM_WORLD_LOCAL_RANK=0
     export PMI_LOCAL_RANK=9
+    export KNIT_RUN_WORLD_SIZE=4
     _knit_run_normalize_mpi_env
     [ "${KNIT_MPI_RANK}" = "1" ]
     [ "${KNIT_MPI_SIZE}" = "4" ]
     [ "${KNIT_MPI_LOCAL_RANK}" = "0" ]
 }
 
-@test "mpi env: PMI takes precedence over Slurm when OpenMPI is absent" {
+@test "mpi env: PMI rank takes precedence over Slurm when OpenMPI is absent" {
     export PMI_RANK=2
     export SLURM_PROCID=9
-    export PMI_SIZE=6
-    export SLURM_NTASKS=9
     export PMI_LOCAL_RANK=1
     export SLURM_LOCALID=9
+    export KNIT_RUN_WORLD_SIZE=6
     _knit_run_normalize_mpi_env
     [ "${KNIT_MPI_RANK}" = "2" ]
     [ "${KNIT_MPI_SIZE}" = "6" ]
     [ "${KNIT_MPI_LOCAL_RANK}" = "1" ]
 }
 
+# ---------- size comes from KNIT_RUN_WORLD_SIZE, never the launcher env ----------
+
+@test "mpi env: size is read from KNIT_RUN_WORLD_SIZE, ignoring launcher size vars" {
+    export OMPI_COMM_WORLD_SIZE=99
+    export PMI_SIZE=99
+    export SLURM_NTASKS=99
+    export KNIT_RUN_WORLD_SIZE=8
+    _knit_run_normalize_mpi_env
+    [ "${KNIT_MPI_SIZE}" = "8" ]
+}
+
+@test "mpi env: size falls back to 1 when unset, even under a launcher" {
+    export OMPI_COMM_WORLD_RANK=2
+    export OMPI_COMM_WORLD_SIZE=99
+    _knit_run_normalize_mpi_env
+    [ "${KNIT_MPI_RANK}" = "2" ]
+    [ "${KNIT_MPI_SIZE}" = "1" ]
+}
+
 # ---------- export ----------
 
 @test "mpi env: normalized values are exported to child processes" {
     export OMPI_COMM_WORLD_RANK=2
-    export OMPI_COMM_WORLD_SIZE=5
     export OMPI_COMM_WORLD_LOCAL_RANK=1
+    export KNIT_RUN_WORLD_SIZE=5
     _knit_run_normalize_mpi_env
     run bash -c 'printf "%s/%s/%s\n" "${KNIT_MPI_RANK}" "${KNIT_MPI_LOCAL_RANK}" "${KNIT_MPI_SIZE}"'
     [ "$output" = "2/1/5" ]
@@ -137,8 +156,8 @@ teardown() {
     knit_done
     export KNIT_JOB_PREFIX="${BATS_TEST_TMPDIR}/job"
     export OMPI_COMM_WORLD_RANK=6
-    export OMPI_COMM_WORLD_SIZE=12
     export OMPI_COMM_WORLD_LOCAL_RANK=2
+    export KNIT_RUN_WORLD_SIZE=12
     _knit_run_worker -- myapp
     [ "$(cat "${BATS_TEST_TMPDIR}/out")" = "6/2/12" ]
 }

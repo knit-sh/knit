@@ -287,6 +287,12 @@ _knit_run() {
         export KNIT_RUN_ID="${uuid}"
         export KNIT_SOURCE_ID="${uuid}"
         export KNIT_SOURCE_COMMAND=run
+        # Forward the world size knit resolved (the launcher's N) so every rank's
+        # KNIT_MPI_SIZE is exact. The launcher offers no reliable world-size env var
+        # to scrape (PALS/PMIx exposes none), and per-rank identity (rank, local
+        # rank) still comes from the launcher env in _knit_run_normalize_mpi_env.
+        # shellcheck disable=SC2030 # read by _knit_run_normalize_mpi_env, a separate process re-entered via the launcher
+        export KNIT_RUN_WORLD_SIZE="${launch_opts["procs"]}"
         # The pre-minted per-app row id: rank 0 adopts it (see _knit_run_worker)
         # so its per-app row records under the id the dispatcher already holds.
         # shellcheck disable=SC2030 # read by _knit_run_worker, a separate process re-entered via the launcher
@@ -678,14 +684,24 @@ _knit_run_checksum_outputs() {
 #   KNIT_MPI_SIZE        size of MPI_COMM_WORLD
 #   KNIT_MPI_LOCAL_RANK  node-local rank
 #
-# Each is taken from the first launcher that set it, by precedence
-# (OpenMPI -> MPICH/PMI -> Slurm srun -> PALS -> Flux), falling back to a single
-# rank-0 / size-1 process when none are present (the `none` backend). Called once
-# per rank by the worker, before forwarding to the app body.
+# KNIT_MPI_RANK and KNIT_MPI_LOCAL_RANK are per-rank, so each is taken from the
+# first launcher that set it, by precedence (OpenMPI -> MPICH/PMI -> Slurm srun ->
+# PALS -> Flux), falling back to rank 0. KNIT_MPI_SIZE is not scraped from the
+# environment -- the dispatcher knows the world size (the N it passed the launcher)
+# and forwards it as KNIT_RUN_WORLD_SIZE, so size is read from there. Falls back to
+# a single rank-0 / size-1 process when nothing is set (the `none` backend). Called
+# once per rank by the worker, before forwarding to the app body.
 # ------------------------------------------------------------------------------
 _knit_run_normalize_mpi_env() {
     export KNIT_MPI_RANK="${OMPI_COMM_WORLD_RANK:-${PMI_RANK:-${SLURM_PROCID:-${PALS_RANKID:-${FLUX_TASK_RANK:-0}}}}}"
-    export KNIT_MPI_SIZE="${OMPI_COMM_WORLD_SIZE:-${PMI_SIZE:-${SLURM_NTASKS:-${PALS_NRANKS:-${FLUX_JOB_SIZE:-1}}}}}"
+    # Size is knit's to assert, not the launcher's to report: the dispatcher told
+    # the launcher to start N ranks and forwards that N as KNIT_RUN_WORLD_SIZE to
+    # every rank, so read it straight. Never derive size from the environment --
+    # some launchers (notably PALS/PMIx on Aurora) expose no world-size variable at
+    # all to a non-MPI wrapper, which silently yielded size 1. Falls back to 1 only
+    # when unset (the `none` backend, or a direct _run with no dispatcher).
+    # shellcheck disable=SC2031 # KNIT_RUN_WORLD_SIZE is forwarded across the launcher as a fresh process
+    export KNIT_MPI_SIZE="${KNIT_RUN_WORLD_SIZE:-1}"
     export KNIT_MPI_LOCAL_RANK="${OMPI_COMM_WORLD_LOCAL_RANK:-${PMI_LOCAL_RANK:-${SLURM_LOCALID:-${PALS_LOCAL_RANKID:-${FLUX_TASK_LOCAL_ID:-0}}}}}"
 }
 
