@@ -14,7 +14,7 @@ setup() {
     unset OMPI_COMM_WORLD_RANK OMPI_COMM_WORLD_SIZE OMPI_COMM_WORLD_LOCAL_RANK
     unset PMI_RANK PMI_SIZE PMI_LOCAL_RANK
     unset SLURM_PROCID SLURM_NTASKS SLURM_LOCALID
-    unset PALS_RANKID PALS_LOCAL_RANKID
+    unset PALS_RANKID PALS_NRANKS PALS_LOCAL_RANKID
     unset FLUX_TASK_RANK FLUX_JOB_SIZE FLUX_TASK_LOCAL_ID
     unset KNIT_MPI_RANK KNIT_MPI_SIZE KNIT_MPI_LOCAL_RANK
 }
@@ -65,9 +65,9 @@ teardown() {
     [ "${KNIT_MPI_LOCAL_RANK}" = "3" ]
 }
 
-@test "mpi env: PALS variables are normalized (size from PMI_SIZE)" {
+@test "mpi env: PALS variables are normalized" {
     export PALS_RANKID=4
-    export PMI_SIZE=64
+    export PALS_NRANKS=64
     export PALS_LOCAL_RANKID=1
     _knit_run_normalize_mpi_env
     [ "${KNIT_MPI_RANK}" = "4" ]
