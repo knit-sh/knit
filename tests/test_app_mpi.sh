@@ -117,6 +117,7 @@ teardown() {
 # ---------- size comes from KNIT_RUN_WORLD_SIZE, never the launcher env ----------
 
 @test "mpi env: size is read from KNIT_RUN_WORLD_SIZE, ignoring launcher size vars" {
+    export OMPI_COMM_WORLD_RANK=0
     export OMPI_COMM_WORLD_SIZE=99
     export PMI_SIZE=99
     export SLURM_NTASKS=99
@@ -130,6 +131,41 @@ teardown() {
     export OMPI_COMM_WORLD_SIZE=99
     _knit_run_normalize_mpi_env
     [ "${KNIT_MPI_RANK}" = "2" ]
+    [ "${KNIT_MPI_SIZE}" = "1" ]
+}
+
+# ---------- fail closed on an undeterminable rank ----------
+# A size above 1 means a real launcher started the ranks, so the per-rank identity
+# must come from a recognized variable; a silent rank-0 fallback would make every
+# rank record, duplicating rows.
+
+@test "mpi env: multi-rank world with no recognized rank variable is fatal" {
+    export KNIT_RUN_WORLD_SIZE=4
+    run _knit_run_normalize_mpi_env
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"no recognized launcher rank variable"* ]]
+}
+
+@test "mpi env: a rank at or beyond the requested world is fatal" {
+    export OMPI_COMM_WORLD_RANK=5
+    export KNIT_RUN_WORLD_SIZE=2
+    run _knit_run_normalize_mpi_env
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"outside the requested world"* ]]
+}
+
+@test "mpi env: a recognized rank variable passes a multi-rank world" {
+    export PALS_RANKID=3
+    export KNIT_RUN_WORLD_SIZE=4
+    _knit_run_normalize_mpi_env
+    [ "${KNIT_MPI_RANK}" = "3" ]
+    [ "${KNIT_MPI_SIZE}" = "4" ]
+}
+
+@test "mpi env: a single-process world needs no rank variable (rank 0)" {
+    export KNIT_RUN_WORLD_SIZE=1
+    _knit_run_normalize_mpi_env
+    [ "${KNIT_MPI_RANK}" = "0" ]
     [ "${KNIT_MPI_SIZE}" = "1" ]
 }
 

@@ -691,9 +691,20 @@ _knit_run_checksum_outputs() {
 # and forwards it as KNIT_RUN_WORLD_SIZE, so size is read from there. Falls back to
 # a single rank-0 / size-1 process when nothing is set (the `none` backend). Called
 # once per rank by the worker, before forwarding to the app body.
+#
+# A size above 1 means a real launcher started the ranks, so the per-rank identity
+# must come from a recognized variable, not the bare rank-0 fallback: an
+# unrecognized launcher rank variable would make every rank read rank 0 and record,
+# duplicating rows with no signal (this is how the Aurora PALS gap corrupted a whole
+# DAOS study). Such a run is fatal rather than silently corrupting the data; the
+# single-process case (size 1) is correct with rank 0 and is exempt.
 # ------------------------------------------------------------------------------
 _knit_run_normalize_mpi_env() {
-    export KNIT_MPI_RANK="${OMPI_COMM_WORLD_RANK:-${PMI_RANK:-${SLURM_PROCID:-${PALS_RANKID:-${FLUX_TASK_RANK:-0}}}}}"
+    # Per-rank identity is scraped from the launcher-native environment by
+    # precedence; capture whether any recognized variable supplied it (empty when
+    # none did) so the bare rank-0 fallback can be told from a real rank 0.
+    local rank_env="${OMPI_COMM_WORLD_RANK:-${PMI_RANK:-${SLURM_PROCID:-${PALS_RANKID:-${FLUX_TASK_RANK:-}}}}}"
+    export KNIT_MPI_RANK="${rank_env:-0}"
     # Size is knit's to assert, not the launcher's to report: the dispatcher told
     # the launcher to start N ranks and forwards that N as KNIT_RUN_WORLD_SIZE to
     # every rank, so read it straight. Never derive size from the environment --
@@ -703,6 +714,22 @@ _knit_run_normalize_mpi_env() {
     # shellcheck disable=SC2031 # KNIT_RUN_WORLD_SIZE is forwarded across the launcher as a fresh process
     export KNIT_MPI_SIZE="${KNIT_RUN_WORLD_SIZE:-1}"
     export KNIT_MPI_LOCAL_RANK="${OMPI_COMM_WORLD_LOCAL_RANK:-${PMI_LOCAL_RANK:-${SLURM_LOCALID:-${PALS_LOCAL_RANKID:-${FLUX_TASK_LOCAL_ID:-0}}}}}"
+
+    # A world of more than one rank means the dispatcher launched the ranks through
+    # a real launcher. Fail closed rather than record wrong data when either the
+    # rank cannot be named or it lands outside the requested world:
+    #   - no recognized rank variable -> every rank reads 0 and records (duplicate
+    #     rows); teach this function the launcher's rank variable.
+    #   - rank at or beyond the size -> the launcher ran a different number of ranks
+    #     than knit requested with --procs.
+    if [[ "${KNIT_MPI_SIZE}" -gt 1 ]]; then
+        if [[ -z "${rank_env}" ]]; then
+            knit_fatal "knit run: launched a world of ${KNIT_MPI_SIZE} ranks, but no recognized launcher rank variable (OMPI_COMM_WORLD_RANK, PMI_RANK, SLURM_PROCID, PALS_RANKID, FLUX_TASK_RANK) is set, so this rank cannot name itself. Without it every rank would read rank 0 and record, duplicating rows."
+        fi
+        if [[ "${KNIT_MPI_RANK}" -ge "${KNIT_MPI_SIZE}" ]]; then
+            knit_fatal "knit run: rank ${KNIT_MPI_RANK} is outside the requested world of ${KNIT_MPI_SIZE} ranks; the launcher ran a different number of ranks than knit requested with --procs."
+        fi
+    fi
 }
 
 knit_register "_run" _knit_run_worker "Per-rank worker for \`knit run\` (internal)."
