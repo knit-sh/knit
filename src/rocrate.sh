@@ -118,10 +118,12 @@ _knit_rocrate_rows_json() {
         _knit_db_sql_ident tbl_ident "${table}"
         rows_json="$(_knit_sqlite3 -json "SELECT * FROM ${tbl_ident};")"
         [[ -z "${rows_json}" ]] && rows_json="[]"
-        # shellcheck disable=SC2016 # $rows etc. are jq variables, not shell ones
-        parts+=("$(knit_jq --argjson rows "${rows_json}" --arg table "${table}" \
-            --arg command "${cmd}" --argjson outputs "${outputs_json}" -n \
-            '$rows | map({id: (.id // ""), table: $table, command: $command, outputs: $outputs, cols: .})')")
+        # The row set is fed on stdin, never as a command-line argument: a table
+        # with many rows can serialize past the OS per-argument limit (E2BIG).
+        # shellcheck disable=SC2016 # $table etc. are jq variables, not shell ones
+        parts+=("$(printf '%s' "${rows_json}" | knit_jq --arg table "${table}" \
+            --arg command "${cmd}" --argjson outputs "${outputs_json}" \
+            'map({id: (.id // ""), table: $table, command: $command, outputs: $outputs, cols: .})')")
     done
     if (( ${#parts[@]} == 0 )); then
         printf '[]\n'
@@ -230,9 +232,18 @@ _knit_bundle_rocrate_generate() {
     # The graph is assembled entirely in jq: it derives the nodes from the edges,
     # attaches timing, splits row columns into inputs and outputs, and emits every
     # entity. Keeping the logic in one program avoids building nested JSON by hand.
+    # The three large blobs (edges, rows, files) are read from files via
+    # --slurpfile, never passed as command-line arguments: on a study with many
+    # recorded rows or packed files each can exceed the OS argument-list limit
+    # (E2BIG). --slurpfile wraps each file's single JSON value in an array, so the
+    # program unwraps the [0] element back into $edges/$rows/$files up front and
+    # the rest is unchanged.
     # shellcheck disable=SC2016 # $edges etc. are jq variables, not shell ones
     local prog='
-        def keepcol: .key != "id" and .key != "native_cmd" and .key != "state"
+        ($edges_in[0]) as $edges
+        | ($rows_in[0]) as $rows
+        | ($files_in[0]) as $files
+        | def keepcol: .key != "id" and .key != "native_cmd" and .key != "state"
             and .value != null and (.value | tostring) != "";
         ( ([ $edges[] | {id: .source_id, name: .source_name} ]
           + [ $edges[] | {id: .target_id, name: .target_name} ])
@@ -301,9 +312,9 @@ _knit_bundle_rocrate_generate() {
 
     local manifest
     manifest="$(knit_jq -n \
-        --argjson edges "${edges_json}" \
-        --argjson rows "${rows_json}" \
-        --argjson files "${files_json}" \
+        --slurpfile edges_in <(printf '%s' "${edges_json}") \
+        --slurpfile rows_in <(printf '%s' "${rows_json}") \
+        --slurpfile files_in <(printf '%s' "${files_json}") \
         --arg context "https://w3id.org/ro/crate/1.1/context" \
         --arg crate_profile "https://w3id.org/ro/crate/1.1" \
         --arg run_profile "https://w3id.org/ro/wfrun/process/0.5" \
