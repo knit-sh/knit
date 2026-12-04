@@ -4,9 +4,12 @@
 
 # ------------------------------------------------------------------------------
 # The `remove` command group erases recorded entities (a setup, a resource, a
-# job, a run, an app invocation, a plain command invocation, or an artifact)
-# together with their provenance edges and, transitively, everything downstream
-# of them. It reads and writes the experiment database, so every subcommand is a
+# job, a run, an app invocation, a plain command invocation, an artifact, or a
+# recorded claim evaluation) together with their provenance edges and,
+# transitively, everything downstream of them. A claim evaluation is a special
+# case: a claim is out of the campaign graph (it carries no call/produced edges),
+# so erasing one is a plain row delete with no downstream closure. It reads and
+# writes the experiment database, so every subcommand is a
 # post-bootstrap builtin: it is NOT marked knit_usable_before_bootstrap (the
 # central runtime guard refuses it until the experiment is bootstrapped, which is
 # also what makes the --when selector constraints legal), it declares no table
@@ -81,6 +84,8 @@ _knit_remove_declare_selectors() {
             type)
                 if [[ "${kind}" == "run" ]]; then
                     desc="Erase every run that launched this app."
+                elif [[ "${kind}" == "claim" ]]; then
+                    desc="Erase every recorded evaluation of this claim."
                 else
                     desc="Erase every ${kind} of this type."
                 fi
@@ -412,8 +417,9 @@ _knit_remove_resolve_by_name() {
 # before recording a body row (and so has no "call" edge to walk up). For a run the
 # type is the launched app: the runs rows whose "app" column matches (their app
 # body rows follow through the run -> run:<app> call edge in the closure). For a
-# plain command the type is the command's own table, selected whole. No match is
-# fatal.
+# plain command the type is the command's own table, selected whole. For a claim
+# the type is the claim name, whose per-claim table (named after the claim) is
+# selected whole -- every recorded evaluation of that claim. No match is fatal.
 #
 # The type is normalized (hyphens folded to underscores) before use, because every
 # storage site (job/app/setup/resource/command) records its type under that
@@ -454,6 +460,14 @@ _knit_remove_resolve_by_type() {
             local tk
             _knit_remove_table_kind tk "${type}"
             if [[ "${tk}" == "command" ]]; then
+                _knit_db_sql_ident ident "${type}"
+                _knit_remove_append_ids out "SELECT id FROM ${ident};"
+            fi
+            ;;
+        claim)
+            local tk
+            _knit_remove_table_kind tk "${type}"
+            if [[ "${tk}" == "claim" ]]; then
                 _knit_db_sql_ident ident "${type}"
                 _knit_remove_append_ids out "SELECT id FROM ${ident};"
             fi
@@ -1064,6 +1078,14 @@ _knit_remove_build_report() {
                 ;;
             app|command)
                 label="${tbl}"
+                ;;
+            claim)
+                # The per-claim table is named after the claim; show that name and
+                # annotate with the recorded verdict (holds/refuted/insufficient).
+                label="${tbl}"
+                _knit_remove_row_value name "${tbl}" "${id}" \
+                    "${_KNIT_CLAIM_VERDICT_COLUMN}"
+                [[ -n "${name}" ]] && annot="verdict: ${name}"
                 ;;
             artifact)
                 apath="${__knit_apaths["${id}"]:-}"
@@ -2025,8 +2047,8 @@ _knit_remove_toplevel() {
 
 # ------------------------------------------------------------------------------
 # Registration of the remove command group. Its subcommands (setup / resource /
-# job / run / command / artifact) are registered lazily by _knit_remove_discover
-# the first time any of them is reached.
+# job / run / command / artifact / claim) are registered lazily by
+# _knit_remove_discover the first time any of them is reached.
 # ------------------------------------------------------------------------------
 knit_register remove _knit_remove_toplevel \
     "Erase recorded entities and their provenance from the database."
@@ -2118,11 +2140,26 @@ _knit_remove_artifact() {
 }
 
 # ------------------------------------------------------------------------------
+# @fn _knit_remove_claim()
+#
+# Body of 'remove claim': delegate to the shared dispatch (resolve, close,
+# report, confirm, and delete) for the claim kind. A claim evaluation is out of
+# the campaign graph (no call/produced edges), so the downward closure is just
+# the selected rows and no refusal can fire; selecting by --type clears a whole
+# claim's table (every recorded evaluation of that claim).
+#
+# @param[in] ... The command invocation arguments.
+# ------------------------------------------------------------------------------
+_knit_remove_claim() {
+    _knit_remove_dispatch "claim" id type -- "$@"
+}
+
+# ------------------------------------------------------------------------------
 # @fn _knit_remove_discover()
 #
 # Register the remove subcommands (setup / resource / job / run / command /
-# artifact). Called lazily by the framework the first time a remove subcommand is
-# resolved, listed in "--help", or walked by "describe".
+# artifact / claim). Called lazily by the framework the first time a remove
+# subcommand is resolved, listed in "--help", or walked by "describe".
 #
 # @param[in] parent The parent command's display name (unused).
 # ------------------------------------------------------------------------------
@@ -2177,6 +2214,14 @@ _knit_remove_discover() {
     _knit_is_builtin
     knit_without_provenance
     _knit_remove_declare_selectors "artifact" id path
+    _knit_remove_declare_flags
+    knit_done
+
+    knit_register "remove:claim" _knit_remove_claim \
+        "Erase a recorded claim evaluation (--id) or a whole claim's ledger (--type)."
+    _knit_is_builtin
+    knit_without_provenance
+    _knit_remove_declare_selectors "claim" id type
     _knit_remove_declare_flags
     knit_done
 }

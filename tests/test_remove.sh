@@ -42,6 +42,7 @@ _seed_remove_db() {
         CREATE TABLE foo (id TEXT);
         CREATE TABLE mywrap (id TEXT, args TEXT);
         CREATE TABLE render (id TEXT, metrics TEXT, frame TEXT, input_data TEXT);
+        CREATE TABLE a_beats_b (id TEXT, __statement__ TEXT, __verdict__ TEXT);
         CREATE TABLE __provenance__ (source_id TEXT, source_name TEXT,
             target_id TEXT, target_name TEXT, edge_type TEXT,
             start_time INTEGER, end_time INTEGER, alias TEXT);
@@ -64,6 +65,9 @@ _seed_remove_db() {
         INSERT INTO render VALUES
             ('R1','/data/metrics.json','frame.png','/in/data'),
             ('R2','','','');
+        INSERT INTO a_beats_b VALUES
+            ('C1','A beats B','holds'),
+            ('C2','A beats B','refuted');
         INSERT INTO __provenance__ VALUES
             ('J1','submit','R1','submit:render','call',1,2,NULL),
             ('J2','submit','R2','submit:render','call',1,2,NULL),
@@ -82,6 +86,10 @@ _seed_remove_db() {
     _KNIT_DB_REGISTERED_TABLES[foo]="foo"
     _KNIT_DB_REGISTERED_TABLES[mywrap]="mywrap"
     _KNIT_DB_REGISTERED_TABLES[render]="submit:render"
+    # A claim: its per-claim table is named after the (normalized) claim name, its
+    # owner is the "claim:<name>" command, and it is out of the graph (no edges).
+    _KNIT_DB_REGISTERED_TABLES[a_beats_b]="claim:a-beats-b"
+    printf -v "_KNIT_CMD_claim__1__a_beats_b_type" '%s' claim
     printf -v "_KNIT_CMD_setup__1__juliaenv_type" '%s' setup
     printf -v "_KNIT_CMD_fetch__1__data_type" '%s' resource
     printf -v "_KNIT_CMD_run__1__julia_type" '%s' app
@@ -195,7 +203,7 @@ _fs_fixture() {
     [ "$status" -eq 0 ]
     [[ "${output}" == *'"name": "remove"'* ]]
     local sub
-    for sub in setup resource job run command artifact; do
+    for sub in setup resource job run command artifact claim; do
         [[ "${output}" == *"\"name\": \"${sub}\""* ]] || {
             echo "missing subcommand: ${sub}"; false
         }
@@ -206,7 +214,7 @@ _fs_fixture() {
 
 @test "remove <subcommand> --help renders for every subcommand" {
     local sub
-    for sub in setup resource job run command artifact; do
+    for sub in setup resource job run command artifact claim; do
         run _knit_invoke_command "remove" "${sub}" "--help"
         [ "$status" -eq 0 ]
         [[ "${output}" == *"Usage:"* ]]
@@ -1757,4 +1765,78 @@ _fs_fixture() {
     run _knit_invoke_command "remove" "--help"
     [ "$status" -eq 0 ]
     [[ "${output}" == *"--failed"* ]]
+}
+
+# ---------- remove claim: recorded claim evaluations ----------
+
+@test "remove claim --help shows --id and --type but not --name or --failed" {
+    run _knit_invoke_command "remove" "claim" "--help"
+    [ "$status" -eq 0 ]
+    [[ "${output}" == *"--id"* ]]
+    [[ "${output}" == *"--type"* ]]
+    [[ "${output}" != *"--name"* ]]
+    # A claim carries no exit status, so no --failed filter (like artifact).
+    [[ "${output}" != *"--failed"* ]]
+}
+
+@test "resolve claim --id returns the id" {
+    local -a ids=()
+    _knit_remove_resolve_selection ids claim --id C1
+    [ "${#ids[@]}" -eq 1 ]
+    [ "${ids[0]}" = "C1" ]
+}
+
+@test "resolve claim --type returns every recorded evaluation of the claim" {
+    local -a ids=()
+    _knit_remove_resolve_selection ids claim --type a-beats-b
+    [ "${#ids[@]}" -eq 2 ]
+    _in C1 "${ids[@]}"
+    _in C2 "${ids[@]}"
+}
+
+@test "resolve claim --type with no match is fatal" {
+    run _knit_remove_resolve_selection ids claim --type no-such-claim
+    [ "$status" -ne 0 ]
+    [[ "${output}" == *"no claim of type"* ]]
+}
+
+@test "resolve command --id of a claim row hints at remove claim" {
+    run _knit_remove_resolve_selection ids command --id C1
+    [ "$status" -ne 0 ]
+    [[ "${output}" == *"is a claim, not a command"* ]]
+    [[ "${output}" == *"remove claim --id C1"* ]]
+}
+
+@test "resolve claim --id of a job is fatal (wrong kind)" {
+    run _knit_remove_resolve_selection ids claim --id J1
+    [ "$status" -ne 0 ]
+    [[ "${output}" == *"is a job, not a claim"* ]]
+}
+
+@test "remove claim --id is a plain row delete (no closure, no edges)" {
+    run _knit_invoke_command "remove" "claim" "--id" "C1" "--dry-run"
+    [ "$status" -eq 0 ]
+    [[ "${output}" == *"C1"* ]]
+    # The report annotates the row with its recorded verdict.
+    [[ "${output}" == *"verdict: holds"* ]]
+    # No closure: the sibling evaluation C2 is untouched.
+    [[ "${output}" != *"C2"* ]]
+    # A claim is out of the graph, so no provenance-edge section appears.
+    [[ "${output}" != *"Provenance edges"* ]]
+}
+
+@test "remove claim --id --yes deletes only that evaluation" {
+    run _knit_invoke_command "remove" "claim" "--id" "C1" "--yes"
+    [ "$status" -eq 0 ]
+    [[ "${output}" == *"Erased:"* ]]
+    [ "$(_knit_sqlite3 "SELECT count(*) FROM a_beats_b WHERE id='C1';")" = "0" ]
+    # The sibling evaluation survives.
+    [ "$(_knit_sqlite3 "SELECT count(*) FROM a_beats_b WHERE id='C2';")" = "1" ]
+}
+
+@test "remove claim --type --yes clears the whole claim's ledger" {
+    run _knit_invoke_command "remove" "claim" "--type" "a-beats-b" "--yes"
+    [ "$status" -eq 0 ]
+    [[ "${output}" == *"Erased:"* ]]
+    [ "$(_knit_sqlite3 "SELECT count(*) FROM a_beats_b;")" = "0" ]
 }
