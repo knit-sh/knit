@@ -225,3 +225,27 @@ _seed_prov() {
     [[ "${output}" == *"ro-crate-metadata.json"* ]]
     [ ! -e "${out}" ]
 }
+
+@test "export ro-crate builds the manifest when a table's rows exceed ARG_MAX" {
+    # A study with many recorded rows must not trip the OS per-argument limit
+    # (Linux MAX_ARG_STRLEN, 128 KiB): the row data is fed to jq off the command
+    # line, so the manifest builder is bounded by the database size, not ARG_MAX.
+    _seed_prov
+    _knit_sqlite3_write "CREATE TABLE ior(id TEXT, blob TEXT);"
+    local pad; pad="$(head -c 400 < /dev/zero | tr '\0' 'x')"
+    local sql="BEGIN;" i
+    for i in $(seq 1 600); do
+        sql+="INSERT INTO ior VALUES('row${i}','${pad}');"
+    done
+    sql+="COMMIT;"
+    printf '%s' "${sql}" | _knit_sqlite3_write
+    _KNIT_DB_REGISTERED_TABLES[ior]="submit:ior"
+    # The serialized rows far exceed the single-argument limit.
+    [ "$(_knit_sqlite3 -json 'SELECT * FROM ior;' | wc -c)" -gt 131072 ]
+
+    local out="${BUNDLE_ROOT}/ro-crate-metadata.json"
+    run _knit_export_rocrate --output "${out}"
+    [ "${status}" -eq 0 ]
+    run jq -e . "${out}"
+    [ "${status}" -eq 0 ]
+}
