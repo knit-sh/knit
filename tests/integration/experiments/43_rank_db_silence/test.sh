@@ -19,6 +19,12 @@
 #       * no line in the access log names a rank other than 0 — no rank > 0 ever
 #         touched the database, on either the local or the remote node
 #
+# Because the dispatcher (the compute-side job body that runs `knit run`) records
+# the run itself, it reaches the database and logs as rank 0. If a launcher
+# backend leaked its rank variable into that dispatcher's environment it would be
+# wrongly silenced — and would log a non-zero rank here — so this test is also
+# the per-backend confirmation that the dispatcher inherits no rank variable.
+#
 # Run from inside the cluster login node as hpcuser:
 #   bash /shared/knit/tests/integration/experiments/43_rank_db_silence/test.sh
 # ------------------------------------------------------------------------------

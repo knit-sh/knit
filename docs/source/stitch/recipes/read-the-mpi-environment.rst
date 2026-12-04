@@ -32,3 +32,13 @@ written against these variables still runs correctly with no launcher at all.
 You rarely need to guard ``knit_output`` with a rank check: knit already records
 only from rank 0 (see *Register an MPI app*). These variables are for the app's
 *own* logic --- deciding which slice of the problem each rank computes.
+
+**A non-primary rank never reads the database.** Everything a rank needs arrives
+through its environment and its argument vector --- never from a database
+lookup. At scale knit keeps every rank but rank 0 completely off the shared
+``.knit/knit.db``: a run with tens of thousands of ranks would otherwise storm
+the parallel file system with metadata traffic against one shared file (and race
+on it). So if your app needs a value on every rank, pass it in --- export it from
+a setup (``knit_setup_env_set``), or declare it as an app parameter --- rather
+than reading it from the database on a rank other than 0, where the read is
+silently skipped.
