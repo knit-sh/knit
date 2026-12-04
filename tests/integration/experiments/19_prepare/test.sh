@@ -165,6 +165,19 @@ dir_gone="gone"
 [[ -e "jobs/${doomed}" ]] && dir_gone="present"
 check_eq "${dir_gone}" "gone" "job cancel removed the prepared job's directory"
 
+# --------------------------------------------------------------------------
+# Bulk-cancel the rest of the "plan" group by --group: every still-prepared
+# job in it is removed in one call, while the one already-completed job (the
+# released single-node job) is skipped, not erased.
+# --------------------------------------------------------------------------
+./experiment.sh job cancel --group plan
+remaining=$("${SQLITE}" "${DB}" \
+    "SELECT count(*) FROM jobs WHERE state='prepared' AND \"group\"='plan';")
+check_eq "${remaining}" "0" "job cancel --group removed every prepared plan job"
+kept=$("${SQLITE}" "${DB}" \
+    "SELECT count(*) FROM jobs WHERE state='completed' AND \"group\"='plan';")
+check_eq "${kept}" "1" "job cancel --group left the completed plan job intact"
+
 # ==========================================================================
 # Part C — prepare from a plan whose matrix has an OBJECT-form args axis (n and
 # label vary independently) trimmed by an args-subset exclude.

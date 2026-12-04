@@ -315,69 +315,131 @@ _knit_job_wait() {
 }
 
 # ------------------------------------------------------------------------------
+# @fn _knit_job_cancel_apply()
+#
+# Shared worker behind `job cancel`. Cancel every job matching the optional
+# selectors (id / group / job-type, AND-ed) whichever lifecycle state it is in,
+# routing each row by that state:
+#   - prepared: never dispatched, so there is no scheduler job to cancel; it is
+#     simply removed (row, job directory, and any --name alias) via
+#     _knit_prepare_remove, the same teardown as a rejected submission.
+#   - submitted / submitting / running: an active job, cancelled through its
+#     scheduler backend. The backend job id is read from the job directory's
+#     .job.id (as `job wait` does) and handed to the backend's cancel primitive
+#     (local -> kill, slurm -> scancel, pbs -> qdel); the row is then recorded as
+#     "killed". The compute side may also record "killed" via its pre-termination
+#     signal trap, but the row is updated here as well so it stays consistent for
+#     backends or races where that handler never runs (a hard kill, or a remote
+#     node whose write has not yet landed). An active row whose .job.id is missing
+#     cannot be cancelled: it is warned about and left unchanged, so one bad row
+#     does not abort a bulk cancel.
+#   - completed / failed / killed: already terminal, nothing to cancel; skipped.
+#
+# Each prepared id removed and active id cancelled is printed to stdout (in
+# rowid order), and a one-line summary goes to stderr. Cancelling nothing is not
+# an error (an empty match simply reports zero).
+#
+# @param[in] sel_id    Optional job UUID to match (empty means any).
+# @param[in] sel_group Optional group to match (empty means any).
+# @param[in] sel_type  Optional job type (the "job" column) to match (empty means any).
+# ------------------------------------------------------------------------------
+_knit_job_cancel_apply() {
+    local sel_id="$1" sel_group="$2" sel_type="$3"
+
+    local jobs_ident id_ident group_ident
+    _knit_db_sql_ident jobs_ident "${_KNIT_JOBS_TABLE}"
+    _knit_db_sql_ident id_ident "id"
+    _knit_db_sql_ident group_ident "group"
+
+    local -a conds=()
+    local esc
+    if [[ -n "${sel_id}" ]]; then
+        _knit_sql_escape esc "${sel_id}"
+        conds+=("${id_ident} = '${esc}'")
+    fi
+    if [[ -n "${sel_group}" ]]; then
+        _knit_sql_escape esc "${sel_group}"
+        conds+=("${group_ident} = '${esc}'")
+    fi
+    if [[ -n "${sel_type}" ]]; then
+        _knit_sql_escape esc "${sel_type}"
+        conds+=("job = '${esc}'")
+    fi
+    local where
+    printf -v where '%s AND ' "${conds[@]}"
+    where="${where% AND }"
+
+    local removed=0 cancelled=0 skipped=0
+    local row_id row_state jobdir backend jobid
+    while IFS=$'\x1f' read -r row_id row_state; do
+        [[ -z "${row_id}" ]] && continue
+        case "${row_state}" in
+            prepared)
+                _knit_prepare_remove "${row_id}"
+                printf '%s\n' "${row_id}"
+                removed=$(( removed + 1 ))
+                ;;
+            submitted|submitting|running)
+                jobdir="$(_knit_job_dir "${row_id}")"
+                if [[ ! -f "${jobdir}/.job.id" ]]; then
+                    knit_warning \
+                        "Job \"%s\" is %s with no recorded launcher id; leaving it (cannot cancel)." \
+                        "${row_id}" "${row_state}"
+                    skipped=$(( skipped + 1 ))
+                    continue
+                fi
+                _knit_jobid_read backend jobid "${jobdir}"
+                _knit_sched_cancel "${backend}" "${jobid}"
+                knit_db_update_row "${_KNIT_JOBS_TABLE}" "${row_id}" "state=killed"
+                printf '%s\n' "${row_id}"
+                cancelled=$(( cancelled + 1 ))
+                ;;
+            *)
+                # completed / failed / killed: already terminal, nothing to cancel.
+                skipped=$(( skipped + 1 ))
+                ;;
+        esac
+    done < <(_knit_sqlite3 -separator $'\x1f' \
+        "SELECT ${id_ident}, state FROM ${jobs_ident} WHERE ${where} ORDER BY rowid ASC;")
+
+    knit_info "Cancelled %s job(s): %s prepared removed, %s active cancelled; skipped %s." \
+        "$(( removed + cancelled ))" "${removed}" "${cancelled}" "${skipped}"
+}
+
+# ------------------------------------------------------------------------------
 # @fn _knit_job_cancel()
 #
-# Cancel a job that is still running by asking its scheduler backend to terminate
-# it, then recording the job's row as "killed". The backend job id is read from
-# the job directory's .job.id (as `job wait` does) and handed to the backend's
-# cancel primitive (local -> kill, slurm -> scancel, pbs -> qdel).
+# Entry point for the `job cancel` CLI command. Cancel one or many jobs selected
+# by the id / group / type selectors (AND-ed): a prepared job is removed, an
+# active job (submitted/submitting/running) is terminated through its scheduler
+# backend and recorded "killed", and an already-terminal job is skipped. The
+# actual work is done by the shared worker _knit_job_cancel_apply.
 #
-# A prepared job (state "prepared") was never dispatched, so there is no
-# scheduler job to cancel: it is simply removed (row, job directory, and any
-# --name alias), the same teardown as a rejected submission. That branch runs
-# before the .job.id lookup, since a prepared job has no launcher id.
+# At least one selector must be given: a bare `job cancel` would otherwise match
+# every job, so it is refused rather than silently erasing the whole queue. An
+# empty match (e.g. a group with no jobs, or an unknown id) is a no-op, not an
+# error, mirroring `job reset` / `job reconcile`.
 #
-# Cancelling a job that has already reached a terminal state (completed or
-# killed) is a no-op with an informational message. An unknown id is fatal, and
-# a still-running job whose .job.id is missing errors rather than reporting a
-# cancellation that did not happen.
-#
-# The compute side may also record "killed" via its pre-termination signal trap,
-# but the row is updated here as well so it stays consistent for backends or
-# races where that handler never runs (e.g. a hard kill, or a remote node whose
-# write has not yet landed).
+# Usage:
+# ```
+# ./exp.sh job cancel [--id <uuid>] [--group <g>] [--type <job>]
+# ```
 # ------------------------------------------------------------------------------
 _knit_job_cancel() {
     if ! _knit_is_bootstrapped; then
         [[ "${_KNIT_IS_BOOTSTRAPPING}" == "true" ]] && return 0
         knit_fatal "This command requires a bootstrapped experiment. Run: ./${KNIT_SCRIPT_NAME} bootstrap"
     fi
-    local id
-    id=$(knit_get_parameter "id" "$@")
-    local escaped
-    _knit_sql_escape escaped "${id}"
+    local id group type
+    id=$(knit_get_parameter "id" "$@") || id=""
+    group=$(knit_get_parameter "group" "$@") || group=""
+    type=$(knit_get_parameter "type" "$@") || type=""
 
-    local state
-    state="$(_knit_sqlite3 "SELECT state FROM jobs WHERE id = '${escaped}';")"
-    if [[ -z "${state}" ]]; then
-        knit_fatal "No job found with id \"${id}\"."
+    if [[ -z "${id}" && -z "${group}" && -z "${type}" ]]; then
+        knit_fatal "job cancel: give at least one selector (--id, --group, or --type)."
     fi
-    # A prepared job never reached the scheduler: there is no launcher id to look
-    # up and nothing to cancel, so just remove its bookkeeping.
-    if [[ "${state}" == "prepared" ]]; then
-        _knit_prepare_remove "${id}"
-        knit_info "Removed prepared job \"${id}\"."
-        return 0
-    fi
-    # Already finished: there is nothing to cancel.
-    case "${state}" in
-        completed|failed|killed)
-            knit_info "Job \"${id}\" is already ${state}; nothing to cancel."
-            return 0
-            ;;
-    esac
 
-    # Resolve the backend job id recorded at submit time.
-    local jobdir jobid
-    jobdir="$(_knit_job_dir "${id}")"
-    if [[ ! -f "${jobdir}/.job.id" ]]; then
-        knit_fatal "Job \"${id}\" has no recorded launcher id (${jobdir}/.job.id is missing)."
-    fi
-    local backend
-    _knit_jobid_read backend jobid "${jobdir}"
-    _knit_sched_cancel "${backend}" "${jobid}"
-    knit_db_update_row "${_KNIT_JOBS_TABLE}" "${id}" "state=killed"
-    knit_info "Cancelled job \"${id}\"."
+    _knit_job_cancel_apply "${id}" "${group}" "${type}"
 }
 
 # ------------------------------------------------------------------------------
@@ -1159,9 +1221,12 @@ _knit_job_discover() {
     knit_with_required "id:string" "Job UUID, or a comma-separated list of job UUIDs to wait for."
     knit_done
 
-    knit_register "job:cancel" _knit_job_cancel "Cancel a running job."
+    knit_register "job:cancel" _knit_job_cancel \
+        "Cancel prepared or active jobs by id, group, or type."
     _knit_is_builtin
-    knit_with_required "id:string" "Job UUID."
+    knit_with_optional "id:string" "" "Cancel the job with this UUID."
+    knit_with_optional "group:string" "" "Cancel jobs in this group."
+    knit_with_optional "type:string" "" "Cancel jobs of this type (the job name)."
     knit_done
 
     knit_register "job:reset" _knit_job_reset \

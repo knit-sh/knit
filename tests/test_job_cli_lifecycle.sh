@@ -229,35 +229,50 @@ _seed_job() {
         "SELECT state FROM jobs WHERE id='id1';")" = "killed" ]
 }
 
-@test "job cancel is a no-op for an already-completed job" {
+@test "job cancel skips an already-completed job" {
     _seed_job "id1" "" "alpha" "completed"
     run _knit_job_cancel --id "id1"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"already completed"* ]]
+    [[ "$output" == *"skipped 1"* ]]
     [ "$(sqlite3 "${_KNIT_DATABASE}" \
         "SELECT state FROM jobs WHERE id='id1';")" = "completed" ]
 }
 
-@test "job cancel is a no-op for an already-killed job" {
+@test "job cancel skips an already-killed job" {
     _seed_job "id1" "" "alpha" "killed"
     run _knit_job_cancel --id "id1"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"already killed"* ]]
+    [[ "$output" == *"skipped 1"* ]]
 }
 
-@test "job cancel fails for an unknown id" {
+@test "job cancel on an unknown id matches nothing (no error)" {
     _seed_job "id1" "" "alpha" "running"
     run _knit_job_cancel --id "does-not-exist"
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"No job found"* ]]
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Cancelled 0 job(s)"* ]]
+    # The real job is untouched.
+    [ "$(sqlite3 "${_KNIT_DATABASE}" \
+        "SELECT state FROM jobs WHERE id='id1';")" = "running" ]
 }
 
-@test "job cancel errors when a running job has no recorded launcher id" {
+@test "job cancel with no selector is refused" {
+    _seed_job "id1" "" "alpha" "running"
+    run _knit_job_cancel
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"at least one selector"* ]]
+    # Nothing was cancelled.
+    [ "$(sqlite3 "${_KNIT_DATABASE}" \
+        "SELECT state FROM jobs WHERE id='id1';")" = "running" ]
+}
+
+@test "job cancel warns and skips a running job with no recorded launcher id" {
     _seed_job "id1" "" "alpha" "running"
     _KNIT_PREFIX="$(mktemp -d)/.knit"
     run _knit_job_cancel --id "id1"
-    [ "$status" -ne 0 ]
+    # A bulk cancel does not abort on one uncancellable row: it warns and skips.
+    [ "$status" -eq 0 ]
     [[ "$output" == *"launcher id"* ]]
+    [[ "$output" == *"skipped 1"* ]]
     # The state must not have moved: no cancellation actually happened.
     [ "$(sqlite3 "${_KNIT_DATABASE}" \
         "SELECT state FROM jobs WHERE id='id1';")" = "running" ]
@@ -276,6 +291,64 @@ _seed_job() {
     [ "$status" -eq 0 ]
     [ "$(sqlite3 "${_KNIT_DATABASE}" \
         "SELECT state FROM jobs WHERE id='id1';")" = "killed" ]
+}
+
+@test "job cancel --group cancels every active job in the group, skipping terminals and other groups" {
+    # Seed a jobs table with a group column: two running jobs in group beta, one
+    # completed in beta, and one running in gamma.
+    sqlite3 "${_KNIT_DATABASE}" \
+        "CREATE TABLE IF NOT EXISTS jobs (id TEXT, setup TEXT, job TEXT, state TEXT, \"group\" TEXT);"
+    sqlite3 "${_KNIT_DATABASE}" \
+        "INSERT INTO jobs (id, setup, job, state, \"group\") VALUES
+            ('b1','','myjob','running','beta'),
+            ('b2','','myjob','running','beta'),
+            ('b3','','myjob','completed','beta'),
+            ('g1','','myjob','running','gamma');"
+    local root
+    root="$(mktemp -d)"
+    _KNIT_PREFIX="${root}/.knit"
+    mkdir -p "${root}/jobs/b1" "${root}/jobs/b2" "${root}/jobs/g1"
+    echo "111" > "${root}/jobs/b1/.job.id"
+    echo "222" > "${root}/jobs/b2/.job.id"
+    echo "999" > "${root}/jobs/g1/.job.id"
+    _knit_sched_backend() { local -n __r=$1; __r='local'; }
+    _knit_sched_local_cancel() { echo "$1" >> "${root}/cancelled"; }
+
+    run _knit_job_cancel --group beta
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"2 active cancelled"* ]]
+    [[ "$output" == *"skipped 1"* ]]
+    # Both running beta jobs were cancelled; the completed beta job and the gamma
+    # job are untouched.
+    [ "$(sqlite3 "${_KNIT_DATABASE}" "SELECT state FROM jobs WHERE id='b1';")" = "killed" ]
+    [ "$(sqlite3 "${_KNIT_DATABASE}" "SELECT state FROM jobs WHERE id='b2';")" = "killed" ]
+    [ "$(sqlite3 "${_KNIT_DATABASE}" "SELECT state FROM jobs WHERE id='b3';")" = "completed" ]
+    [ "$(sqlite3 "${_KNIT_DATABASE}" "SELECT state FROM jobs WHERE id='g1';")" = "running" ]
+    # The backend cancel fired once per running beta job (two launcher ids).
+    [ "$(sort "${root}/cancelled" | tr '\n' ' ')" = "111 222 " ]
+}
+
+@test "job cancel --type cancels only jobs of that type" {
+    sqlite3 "${_KNIT_DATABASE}" \
+        "CREATE TABLE IF NOT EXISTS jobs (id TEXT, setup TEXT, job TEXT, state TEXT, \"group\" TEXT);"
+    sqlite3 "${_KNIT_DATABASE}" \
+        "INSERT INTO jobs (id, setup, job, state, \"group\") VALUES
+            ('t1','','train','running','g'),
+            ('t2','','eval','running','g');"
+    local root
+    root="$(mktemp -d)"
+    _KNIT_PREFIX="${root}/.knit"
+    mkdir -p "${root}/jobs/t1" "${root}/jobs/t2"
+    echo "111" > "${root}/jobs/t1/.job.id"
+    echo "222" > "${root}/jobs/t2/.job.id"
+    _knit_sched_backend() { local -n __r=$1; __r='local'; }
+    _knit_sched_local_cancel() { :; }
+
+    run _knit_job_cancel --type train
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"1 active cancelled"* ]]
+    [ "$(sqlite3 "${_KNIT_DATABASE}" "SELECT state FROM jobs WHERE id='t1';")" = "killed" ]
+    [ "$(sqlite3 "${_KNIT_DATABASE}" "SELECT state FROM jobs WHERE id='t2';")" = "running" ]
 }
 
 @test "job cancel is a no-op when bootstrapping and not yet bootstrapped" {

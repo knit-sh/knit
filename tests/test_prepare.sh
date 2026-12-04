@@ -593,7 +593,7 @@ _stub_dispatch_ok() {
         "SELECT state FROM jobs WHERE id='${uuid}';")" = "killed" ]
 }
 
-@test "job cancel on a completed job is a no-op" {
+@test "job cancel on a completed job is skipped, not removed" {
     _register_myjob_with_setup
     _knit_sched_cancel() { printf 'CANCELLED\n' > "${_KNIT_TEST_TMPDIR}/.cancelled"; }
 
@@ -604,11 +604,44 @@ _stub_dispatch_ok() {
 
     run _knit_invoke_command job cancel --id "${uuid}"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"already completed"* ]]
+    [[ "$output" == *"skipped 1"* ]]
     # The row survives and the scheduler was not contacted.
     [ "$(sqlite3 "${_KNIT_DATABASE}" \
         "SELECT state FROM jobs WHERE id='${uuid}';")" = "completed" ]
     [ ! -f "${_KNIT_TEST_TMPDIR}/.cancelled" ]
+}
+
+@test "job cancel --group removes every prepared job in that group" {
+    _register_myjob_with_setup
+
+    # Two prepared jobs in group beta and one in group gamma.
+    local b1 b2 g1
+    b1="$(_knit_invoke_command prepare --setup setup --group beta -- myjob)"
+    b2="$(_knit_invoke_command prepare --setup setup --group beta -- myjob)"
+    g1="$(_knit_invoke_command prepare --setup setup --group gamma -- myjob)"
+
+    run _knit_invoke_command job cancel --group beta
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"2 prepared removed"* ]]
+
+    # Both beta rows and directories are gone; the gamma job is untouched.
+    [ -z "$(sqlite3 "${_KNIT_DATABASE}" "SELECT id FROM jobs WHERE id='${b1}';")" ]
+    [ -z "$(sqlite3 "${_KNIT_DATABASE}" "SELECT id FROM jobs WHERE id='${b2}';")" ]
+    [ ! -d "$(_knit_job_dir "${b1}")" ]
+    [ ! -d "$(_knit_job_dir "${b2}")" ]
+    [ "$(sqlite3 "${_KNIT_DATABASE}" "SELECT state FROM jobs WHERE id='${g1}';")" = "prepared" ]
+}
+
+@test "job cancel with no selector is refused and removes nothing" {
+    _register_myjob_with_setup
+    local uuid
+    uuid="$(_knit_invoke_command prepare --setup setup -- myjob)"
+
+    run _knit_invoke_command job cancel
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"at least one selector"* ]]
+    # The prepared job survives.
+    [ "$(sqlite3 "${_KNIT_DATABASE}" "SELECT state FROM jobs WHERE id='${uuid}';")" = "prepared" ]
 }
 
 # ---------- submit/prepare : setup role matching ----------
