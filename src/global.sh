@@ -161,6 +161,51 @@ if [[ "${1:-}" == "bootstrap" ]]; then
 fi
 
 # ------------------------------------------------------------------------------
+# @var _KNIT_DB_SILENT
+#
+# Process-level cache for _knit_process_is_db_silent(): "yes" when this process
+# is a non-primary MPI rank that must not touch the database, "no" when it is
+# primary (the login node, the `knit run` dispatcher, rank 0, or a single-rank
+# run). Empty means "not yet resolved". A test resets it to "" to force the
+# resolver to re-evaluate after changing the launcher rank variables.
+# ------------------------------------------------------------------------------
+declare -g _KNIT_DB_SILENT
+_KNIT_DB_SILENT=""
+
+# ------------------------------------------------------------------------------
+# @fn _knit_process_is_db_silent()
+#
+# Return success (0) when this process is "database-silent" — a non-primary MPI
+# rank that must perform no database access at all, not even a read (see the
+# rank-db-silence design) — and failure (1) when it is primary and keeps full
+# access.
+#
+# The decision is made from the launcher-native rank variables, by the same
+# precedence as _knit_run_normalize_mpi_env:
+#
+#   OMPI_COMM_WORLD_RANK -> PMI_RANK -> SLURM_PROCID -> PALS_RANKID -> FLUX_TASK_RANK
+#
+# A process is silent when the first of these that is set to a non-empty value
+# holds a value other than "0". When none is set (the login node, the `knit run`
+# dispatcher, the `none` launcher, a single-rank run) or the resolved value is
+# "0" (rank 0), the process is primary. The result is cached in _KNIT_DB_SILENT
+# so the resolution happens once per process; this must be knowable during
+# `source` (before KNIT_MPI_RANK exists), so it reads the launcher's own
+# variables rather than knit's normalized ones.
+# ------------------------------------------------------------------------------
+_knit_process_is_db_silent() {
+    if [[ -z "${_KNIT_DB_SILENT}" ]]; then
+        local rank_env="${OMPI_COMM_WORLD_RANK:-${PMI_RANK:-${SLURM_PROCID:-${PALS_RANKID:-${FLUX_TASK_RANK:-}}}}}"
+        if [[ -n "${rank_env}" && "${rank_env}" != "0" ]]; then
+            _KNIT_DB_SILENT="yes"
+        else
+            _KNIT_DB_SILENT="no"
+        fi
+    fi
+    [[ "${_KNIT_DB_SILENT}" == "yes" ]]
+}
+
+# ------------------------------------------------------------------------------
 # @var _KNIT_UUIDV7_MONOTONIC
 #
 # Test-only opt-in. When non-empty, _knit_uuidv7 places the sub-millisecond part
