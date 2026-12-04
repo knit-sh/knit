@@ -55,11 +55,19 @@ _knit_set_exists() {
 # _knit_set_find MY_SET "Phil"
 # ```
 #
+# A membership test on a set that was never created must simply fail. The guard
+# below is load-bearing: without it, the nameref would alias an unset variable
+# and bash would evaluate the bareword subscript "$2" *arithmetically*, which can
+# recurse ("expression recursion level exceeded") when the key names a variable
+# that resolves to itself. Checking _knit_set_exists() first keeps the test
+# cleanly false for a missing set.
+#
 # @param[in] set_name Name of the set in which to search.
 # @param[in] item Item to find.
 # @return 0 if the element is found, 1 otherwise.
 # ------------------------------------------------------------------------------
 _knit_set_find() {
+    _knit_set_exists "$1" || return 1
     local -n _knit_set_ref="$1"
     [[ -v _knit_set_ref["$2"] ]]
 }

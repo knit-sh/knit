@@ -175,3 +175,18 @@ setup() {
     run _knit_set_find MY_SET "Marc"
     [ "$status" -eq 1 ]
 }
+
+@test "finding an element in a set that was never created fails cleanly" {
+    run _knit_set_find NEVER_CREATED_SET "anything"
+    [ "$status" -eq 1 ]
+}
+
+@test "membership test on a missing set does not arithmetic-evaluate the key" {
+    # A bareword key that resolves to itself would recurse ("expression
+    # recursion level exceeded") if the subscript were evaluated arithmetically
+    # against an unset nameref target. The missing-set guard must prevent that.
+    o2=o2
+    run _knit_set_find _KNIT_NEVER_CREATED_results "o2"
+    [ "$status" -eq 1 ]
+    [[ "$output" != *"recursion"* ]]
+}
