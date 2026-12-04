@@ -444,3 +444,41 @@ teardown() {
     [[ "$output" == *"nodes"* ]]
 }
 
+# ---------- invocation-time table ensure is rank-0 only ----------
+# A table registered before bootstrap is ensured lazily on first invocation. Under
+# a launcher that path runs on every rank, so it must be gated to the recording
+# rank: thousands of ranks issuing the same CREATE/migrate concurrently corrupt the
+# shared SQLite database (observed on Aurora at 1024+ ranks).
+
+@test "invocation-time table ensure runs on the recording rank" {
+    _KNIT_IS_BOOTSTRAPPED=""
+    knit_register "ensured_norm" knit_empty "Ensured on first use."
+    knit_with_table "ensured_norm_tbl"
+    knit_done
+    _KNIT_IS_BOOTSTRAPPED=1
+    _KNIT_RECORDING_SUPPRESSED=""
+    run _knit_invoke_command "ensured_norm"
+    [ "$status" -eq 0 ]
+    local n
+    n=$(sqlite3 "${_KNIT_DATABASE}" \
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ensured_norm_tbl';")
+    [ "$n" -eq 1 ]
+}
+
+@test "invocation-time table ensure is skipped on a run's non-recording rank" {
+    _KNIT_IS_BOOTSTRAPPED=""
+    knit_register "ensured_supp" knit_empty "Ensured on first use."
+    knit_with_table "ensured_supp_tbl"
+    knit_done
+    _KNIT_IS_BOOTSTRAPPED=1
+    # Simulate a non-root rank of a run: recording is suppressed, so the worker must
+    # not touch the schema.
+    _KNIT_RECORDING_SUPPRESSED=1
+    run _knit_invoke_command "ensured_supp"
+    [ "$status" -eq 0 ]
+    local n
+    n=$(sqlite3 "${_KNIT_DATABASE}" \
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ensured_supp_tbl';")
+    [ "$n" -eq 0 ]
+}
+

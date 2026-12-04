@@ -4328,7 +4328,11 @@ _knit_invoke_command() {
     # "args" column) when the wrapper declared a table.
     if _knit_command_is_wrapper "${cmd}"; then
         local table_var="_KNIT_CMD_${cmd}_table"
-        if [[ -n "${!table_var:-}" ]] && _knit_is_bootstrapped; then
+        # See the non-wrapper path below: skip the ensure on a run's non-recording
+        # ranks so only rank 0 touches the shared SQLite schema (concurrent DDL from
+        # thousands of ranks corrupts the database).
+        if [[ -n "${!table_var:-}" ]] && _knit_is_bootstrapped \
+                && [[ -z "${_KNIT_RECORDING_SUPPRESSED}" ]]; then
             _knit_db_setup_table "${cmd}" "${!table_var}"
         fi
         # A failing before-callback is an unmet precondition: skip the body and the
@@ -4401,9 +4405,15 @@ _knit_invoke_command() {
     _knit_check_constraints "${cmd}" original_args args
     # Ensure the command's table exists before it runs. Table creation is
     # deferred at registration when the experiment is not yet bootstrapped, so
-    # create/migrate it now, on first use, once we are bootstrapped.
+    # create/migrate it now, on first use, once we are bootstrapped. Skip it on a
+    # run's non-recording ranks (_KNIT_RECORDING_SUPPRESSED): they record nothing,
+    # so they do not need the table, and having every rank issue the same
+    # CREATE/migrate concurrently corrupts the shared SQLite database at high rank
+    # counts (a multi-thousand-rank `knit run` otherwise has thousands of writers
+    # racing on one file). Only the recording rank (rank 0) touches the schema.
     local table_var="_KNIT_CMD_${cmd}_table"
-    if [[ -n "${!table_var:-}" ]] && _knit_is_bootstrapped; then
+    if [[ -n "${!table_var:-}" ]] && _knit_is_bootstrapped \
+            && [[ -z "${_KNIT_RECORDING_SUPPRESSED}" ]]; then
         _knit_db_setup_table "${cmd}" "${!table_var}"
     fi
     # call the "before" callbacks. A before-callback expresses a precondition
