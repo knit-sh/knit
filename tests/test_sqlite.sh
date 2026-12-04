@@ -161,3 +161,24 @@ teardown() {
     count=$(_knit_sqlite3 "SELECT COUNT(*) FROM p;")
     [ "$count" -eq 1 ]
 }
+
+@test "_KNIT_SQLITE_ACCESS_LOG records the rank of a primary access" {
+    local log="${BATS_TEST_TMPDIR}/access.log"
+    _KNIT_SQLITE_ACCESS_LOG="${log}"
+    _KNIT_DB_SILENT=""
+    OMPI_COMM_WORLD_RANK=0
+    _knit_sqlite3 "SELECT 1;" >/dev/null
+    [ "$(cat "${log}")" = "0" ]
+}
+
+@test "_KNIT_SQLITE_ACCESS_LOG records a leaked access on a non-primary rank" {
+    # The seam logs before the silence guard, so even a no-op'd call on a
+    # non-primary rank leaves a line naming its rank — this is what lets the
+    # integration test catch any ungated database access.
+    local log="${BATS_TEST_TMPDIR}/access.log"
+    _KNIT_SQLITE_ACCESS_LOG="${log}"
+    _KNIT_DB_SILENT=""
+    OMPI_COMM_WORLD_RANK=3
+    _knit_sqlite3 "SELECT 1;" >/dev/null
+    [ "$(cat "${log}")" = "3" ]
+}
