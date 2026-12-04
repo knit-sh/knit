@@ -12,6 +12,17 @@ the job's compute-side handler records the ``killed`` state as it goes down:
 
    $ ./exp.sh job cancel --id "$id"
 
+``job cancel`` also cancels in bulk: instead of ``--id`` give ``--group`` or
+``--type`` to stop every job in a group or of a given job type at once --- handy
+for undoing a whole ``sweep`` or ``prepare`` batch. Prepared jobs are removed,
+still-running ones are cancelled through the scheduler, and already-finished jobs
+are skipped. At least one selector is required, so a bare ``job cancel`` never
+touches the whole queue by accident:
+
+.. code-block:: console
+
+   $ ./exp.sh job cancel --group sweep-run
+
 To run a job again with exactly the same inputs, use ``job resubmit``. Knit reads
 the old job's recorded submission options (setup, nodes, walltime, ...) and its
 job parameters from the database and reconstructs an equivalent ``submit``
