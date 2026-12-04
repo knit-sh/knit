@@ -113,3 +113,51 @@ teardown() {
     run _knit_sqlite3 "NOT VALID SQL;"
     [ "$status" -ne 0 ]
 }
+
+# ---------- rank-db-silence choke point ----------
+
+@test "_knit_sqlite3 is a no-op on a database-silent rank" {
+    # A non-primary rank must perform no database access: a read returns empty
+    # with success, and a write touches nothing on the file system.
+    _KNIT_DB_SILENT=""
+    OMPI_COMM_WORLD_RANK=1
+
+    run _knit_sqlite3 "CREATE TABLE t (x TEXT);"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+
+    # Verify from a primary process that the table was never created.
+    _KNIT_DB_SILENT="no"
+    unset OMPI_COMM_WORLD_RANK
+    local tables
+    tables=$(_knit_sqlite3 \
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='t';")
+    [ "$tables" -eq 0 ]
+}
+
+@test "_knit_sqlite3_write is a no-op on a database-silent rank" {
+    # The write choke point returns before resolving the lock mode or taking the
+    # lock, so no table is created and no lock artifact is left behind.
+    _KNIT_DB_SILENT=""
+    SLURM_PROCID=2
+
+    run _knit_sqlite3_write "CREATE TABLE w (x TEXT);"
+    [ "$status" -eq 0 ]
+
+    _KNIT_DB_SILENT="no"
+    unset SLURM_PROCID
+    local tables
+    tables=$(_knit_sqlite3 \
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='w';")
+    [ "$tables" -eq 0 ]
+    [ ! -e "${_KNIT_DATABASE}.lock.d" ]
+}
+
+@test "_knit_sqlite3 keeps full access on the primary rank (rank 0)" {
+    _KNIT_DB_SILENT=""
+    OMPI_COMM_WORLD_RANK=0
+    _knit_sqlite3 "CREATE TABLE p (x TEXT); INSERT INTO p VALUES ('a');"
+    local count
+    count=$(_knit_sqlite3 "SELECT COUNT(*) FROM p;")
+    [ "$count" -eq 1 ]
+}

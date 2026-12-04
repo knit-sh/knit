@@ -4330,9 +4330,11 @@ _knit_invoke_command() {
         local table_var="_KNIT_CMD_${cmd}_table"
         # See the non-wrapper path below: skip the ensure on a run's non-recording
         # ranks so only rank 0 touches the shared SQLite schema (concurrent DDL from
-        # thousands of ranks corrupts the database).
+        # thousands of ranks corrupts the database), and on any database-silent
+        # (non-primary) rank, which must make no database access at all.
         if [[ -n "${!table_var:-}" ]] && _knit_is_bootstrapped \
-                && [[ -z "${_KNIT_RECORDING_SUPPRESSED}" ]]; then
+                && [[ -z "${_KNIT_RECORDING_SUPPRESSED}" ]] \
+                && ! _knit_process_is_db_silent; then
             _knit_db_setup_table "${cmd}" "${!table_var}"
         fi
         # A failing before-callback is an unmet precondition: skip the body and the
@@ -4410,10 +4412,12 @@ _knit_invoke_command() {
     # so they do not need the table, and having every rank issue the same
     # CREATE/migrate concurrently corrupts the shared SQLite database at high rank
     # counts (a multi-thousand-rank `knit run` otherwise has thousands of writers
-    # racing on one file). Only the recording rank (rank 0) touches the schema.
+    # racing on one file). Only the recording rank (rank 0) touches the schema;
+    # a database-silent (non-primary) rank makes no database access at all.
     local table_var="_KNIT_CMD_${cmd}_table"
     if [[ -n "${!table_var:-}" ]] && _knit_is_bootstrapped \
-            && [[ -z "${_KNIT_RECORDING_SUPPRESSED}" ]]; then
+            && [[ -z "${_KNIT_RECORDING_SUPPRESSED}" ]] \
+            && ! _knit_process_is_db_silent; then
         _knit_db_setup_table "${cmd}" "${!table_var}"
     fi
     # call the "before" callbacks. A before-callback expresses a precondition
