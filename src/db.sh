@@ -287,6 +287,17 @@ _knit_db_command_has_exit_status() {
 # @param[in] table_name Name of the database table to create or migrate.
 # ------------------------------------------------------------------------------
 _knit_db_setup_table() {
+    # A non-primary MPI rank must not touch the database at all (see the
+    # rank-db-silence design). This callback runs at knit_done time, while the
+    # experiment is being sourced — before KNIT_MPI_RANK or recording suppression
+    # are set — so on a compute node with an already-bootstrapped shared database
+    # it would otherwise fire on every rank, ensuring the same table concurrently
+    # from thousands of ranks. Decide silence from the launcher-native rank
+    # variables and return early on any rank but the primary one.
+    if _knit_process_is_db_silent; then
+        return 0
+    fi
+
     # Runs at knit_done time, which may be before bootstrap (e.g. built-in
     # commands are registered while sourcing knit.sh). Defer table creation until
     # the experiment is bootstrapped: it is (re-)ensured lazily on the command's

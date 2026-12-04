@@ -265,6 +265,26 @@ __test_register_cmd() {
     [ "$names" = "id,__exit_status__,result," ]
 }
 
+@test "setup table is a no-op on a database-silent (non-primary) rank" {
+    # A non-primary MPI rank must not touch the database, so the registration-time
+    # ensure must create no table even though the experiment is bootstrapped.
+    local before
+    before=$(sqlite3 "${_KNIT_DATABASE}" \
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='mycmd';")
+    [ "$before" -eq 0 ]
+
+    _KNIT_DB_SILENT=""
+    OMPI_COMM_WORLD_RANK=1
+    knit_register "mycmd" knit_empty "A test command."
+    knit_with_table
+    knit_done
+
+    local after
+    after=$(sqlite3 "${_KNIT_DATABASE}" \
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='mycmd';")
+    [ "$after" -eq 0 ]
+}
+
 @test "setup table is a no-op when called again with same schema" {
     knit_register "mycmd" knit_empty "A test command."
     knit_with_required "count:integer" "A count."

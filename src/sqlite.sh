@@ -280,6 +280,26 @@ _knit_run_isolated() {
 # @param[in] ... Parameters to forward to the sqlite3 command.
 # ------------------------------------------------------------------------------
 _knit_sqlite3() {
+    # Permanent, non-debug test seam (like _KNIT_UUIDV7_MONOTONIC): when a test
+    # points _KNIT_SQLITE_ACCESS_LOG at a file, append this process's
+    # launcher-native MPI rank on every call, one per line. It is written before
+    # the silence guard below so a call leaked onto a non-primary rank is still
+    # recorded; an integration test then asserts the log holds no rank but 0,
+    # proving no rank but the primary one ever reaches the database.
+    if [[ -n "${_KNIT_SQLITE_ACCESS_LOG:-}" ]]; then
+        printf '%s\n' \
+            "${OMPI_COMM_WORLD_RANK:-${PMI_RANK:-${SLURM_PROCID:-${PALS_RANKID:-${FLUX_TASK_RANK:-0}}}}}" \
+            >> "${_KNIT_SQLITE_ACCESS_LOG}"
+    fi
+    # Choke point: a non-primary MPI rank performs no database access at all, not
+    # even a read (see the rank-db-silence design). Returning before the sqlite
+    # binary is exec'd means no new call site can leak an open/stat/lock onto a
+    # non-primary rank and start a file-system metadata storm at scale. A silent
+    # rank needs nothing from the database — its inputs come from its argument
+    # vector and environment — so an empty, successful result is correct here.
+    if _knit_process_is_db_silent; then
+        return 0
+    fi
     _knit_run_isolated "${_KNIT_SQLITE_EXE}" \
         -cmd ".timeout ${_KNIT_SQLITE_BUSY_TIMEOUT_MS}" \
         "${_KNIT_DATABASE}" "$@"
@@ -432,6 +452,14 @@ _knit_db_apply_journal_mode() {
 # @param[in] ... Parameters to forward to _knit_sqlite3.
 # ------------------------------------------------------------------------------
 _knit_sqlite3_write() {
+    # A non-primary MPI rank performs no database access (see the rank-db-silence
+    # design). Return before resolving the lock mode or taking the lock: under the
+    # "mkdir" mode acquiring the lock is itself a file-system metadata operation,
+    # and reading the lock-mode marker is a stat/read, so the choke point in
+    # _knit_sqlite3 alone would not keep a write fully off the file system.
+    if _knit_process_is_db_silent; then
+        return 0
+    fi
     local mode
     _knit_db_lock_mode mode
     case "${mode}" in
