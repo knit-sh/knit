@@ -191,12 +191,20 @@ _knit_sched_pbs_cancel() {
 # the test cluster enables). Parses job_state and Exit_status with the same
 # awk -F'=' style used by _knit_sched_pbs_wait.
 #
+# This verdict feeds reconcile only (via _knit_sched_status), so a job in the
+# transient "E" (exiting) state is treated as terminal when its Exit_status is
+# already set: PBS reports a just-finished job as E for a short window before F,
+# and reconcile must not mistake that for a still-running job. An E job whose
+# Exit_status is not yet populated stays "running" (a later reconcile catches
+# it). The wait path (_knit_sched_pbs_wait) keeps its own E handling.
+#
 # State mapping from job_state / Exit_status:
-#   R Q H W T S B E                          -> running  (active or queued)
+#   R Q H W T S B                            -> running  (active or queued)
+#   E with Exit_status absent                -> running  (still exiting, no code)
 #   F with Exit_status absent                -> killed   (history truncated or OOM)
-#   F with Exit_status = 0                   -> completed
-#   F with Exit_status >= 128 (signal exit)  -> killed
-#   F with other non-zero Exit_status        -> failed
+#   E or F with Exit_status = 0              -> completed
+#   E or F with Exit_status >= 128 (signal)  -> killed
+#   E or F with other non-zero Exit_status   -> failed
 #   no record at all                         -> unknown
 #
 # @param[out] __knit_ret Name of the variable to hold the verdict string.
@@ -219,15 +227,19 @@ _knit_sched_pbs_status() {
         return 0
     fi
     case "${pbs_state}" in
-        R|Q|H|W|T|S|B|E)
+        R|Q|H|W|T|S|B)
             __knit_ret="running"
             ;;
-        F)
+        E|F)
             local exit_status
             exit_status="$(awk -F'=' '/Exit_status/ { gsub(/ /, "", $2); print $2; exit }' \
                 <<< "${out}")"
             if [[ -z "${exit_status}" ]]; then
-                __knit_ret="killed"
+                # No exit code yet. An F with none means truncated history (the
+                # job is gone, outcome unrecoverable) -> killed; an E is still
+                # exiting and will carry a code shortly -> leave it running.
+                [[ "${pbs_state}" == "E" ]] && __knit_ret="running" \
+                    || __knit_ret="killed"
             elif [[ "${exit_status}" == "0" ]]; then
                 __knit_ret="completed"
             elif [[ "${exit_status}" =~ ^[0-9]+$ ]] && (( exit_status >= 128 )); then

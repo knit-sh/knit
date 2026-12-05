@@ -227,6 +227,30 @@ _mk_opts() {
     [ "${v}" = "killed" ]
 }
 
+@test "pbs status returns completed for job_state E with Exit_status 0" {
+    qstat() { printf '    job_state = E\n    Exit_status = 0\n'; }
+    local v; _knit_sched_pbs_status v 42
+    [ "${v}" = "completed" ]
+}
+
+@test "pbs status returns killed for job_state E with signal exit (Exit_status 137)" {
+    qstat() { printf '    job_state = E\n    Exit_status = 137\n'; }
+    local v; _knit_sched_pbs_status v 42
+    [ "${v}" = "killed" ]
+}
+
+@test "pbs status returns failed for job_state E with non-zero non-signal exit" {
+    qstat() { printf '    job_state = E\n    Exit_status = 1\n'; }
+    local v; _knit_sched_pbs_status v 42
+    [ "${v}" = "failed" ]
+}
+
+@test "pbs status returns running for job_state E with no Exit_status yet" {
+    qstat() { printf '    job_state = E\n'; }
+    local v; _knit_sched_pbs_status v 42
+    [ "${v}" = "running" ]
+}
+
 @test "pbs status returns unknown when qstat has no record" {
     qstat() { printf ''; return 0; }
     local v; _knit_sched_pbs_status v 42
