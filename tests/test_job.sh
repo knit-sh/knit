@@ -233,13 +233,27 @@ _stub_hostfile() {
 @test "a running then completed sequence leaves both timestamps set and ordered" {
     export KNIT_JOB_PREFIX="${_KNIT_TEST_TMPDIR}/abc-uuid"
     _seed_jobs "abc-uuid" "submitted"
+
+    # Drive the clock from a stub that yields strictly increasing timestamps
+    # instead of the real wall clock: the two transitions fire sub-millisecond
+    # apart, so an NTP step on CI could make the second real reading precede the
+    # first and spuriously fail the ordering check. The stub still exercises that
+    # "running" writes started_at and the terminal state writes ended_at, each
+    # with the clock reading taken at its own transition.
+    local _tick=0
+    _knit_timestamp_now() {
+        local -n __knit_ret=$1
+        _tick=$(( _tick + 1 ))
+        printf -v __knit_ret '2026-01-01 00:00:%02d.000' "${_tick}"
+    }
+
     _knit_job_set_state "running"
     _knit_job_set_state "completed"
     local started ended
     started="$(_ts_of "abc-uuid" started_at)"
     ended="$(_ts_of "abc-uuid" ended_at)"
-    [ -n "${started}" ]
-    [ -n "${ended}" ]
+    [ "${started}" = "2026-01-01 00:00:01.000" ]
+    [ "${ended}" = "2026-01-01 00:00:02.000" ]
     # Lexical order equals time order for this format.
     [[ ! "${started}" > "${ended}" ]]
 }
