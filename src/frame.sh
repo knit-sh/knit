@@ -213,10 +213,27 @@ knit_framed_run() {
     local title="$1"
     shift
     _knit_ensure_trace_file
-    "$@" 2>&1 | tee "${_KNIT_TRACE_FILE}" | \
-        knit_framed 10 -1 --title "${title}" --log-level trace --cleanup
-    local -a pipe_status=("${PIPESTATUS[@]}")
-    return "${pipe_status[0]}"
+    # Write the command's combined output straight to the trace file so the
+    # trace is durable. The live frame reads a best-effort "tail -f" of the
+    # growing file instead of sitting in the command's own output path. The
+    # earlier "command | tee TRACE | frame" form put tee in that path, so a
+    # frame consumer that stopped reading killed tee with SIGPIPE before it
+    # flushed -- the log went empty exactly when a failed command's output was
+    # needed. Now the command writes the file directly, and a dead (or missing)
+    # follower can no longer blank it.
+    #
+    # The follower is bounded to the command's lifetime by "tail --pid": it ends
+    # when the command ends, so it cannot hang while the frame drains silently
+    # at a non-trace log level, and it does one final read so the frame shows the
+    # command's last output. The command runs in the background and its true exit
+    # status is read with "wait" -- no longer conflated with a SIGPIPE on the
+    # frame. If this "tail" lacks --pid (a non-GNU build), the follower exits at
+    # once and the frame is simply skipped; the command and trace stay correct.
+    "$@" > "${_KNIT_TRACE_FILE}" 2>&1 &
+    local cmd_pid=$!
+    tail -n +1 -f -s 0.1 --pid "${cmd_pid}" "${_KNIT_TRACE_FILE}" 2>/dev/null \
+        | knit_framed 10 -1 --title "${title}" --log-level trace --cleanup
+    wait "${cmd_pid}"
 }
 
 # ------------------------------------------------------------------------------

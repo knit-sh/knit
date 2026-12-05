@@ -46,21 +46,14 @@ _KNIT_SQLITE_BUSY_TIMEOUT_MS="${_KNIT_SQLITE_BUSY_TIMEOUT_MS:-10000}"
 # ------------------------------------------------------------------------------
 # @fn _knit_sqlite_framed_run()
 #
-# Run a command with its combined stdout/stderr written to _KNIT_TRACE_FILE and,
-# when KNIT_LOG_LEVEL is trace, also displayed live in a 10-line frame.
-# Returns the exit status of the command.
+# Frame an sqlite build step. A thin wrapper over knit_framed_run, kept as a
+# named seam the tests can stub to assert the build path runs (or skips) it.
 #
 # @param[in] title Title shown on the frame's top border.
 # @param[in] ... Command and arguments to execute.
 # ------------------------------------------------------------------------------
 _knit_sqlite_framed_run() {
-    local title="$1"
-    shift
-    _knit_ensure_trace_file
-    "$@" 2>&1 | tee "${_KNIT_TRACE_FILE}" | \
-        knit_framed 10 -1 --title "${title}" --log-level trace --cleanup
-    local -a pipe_status=("${PIPESTATUS[@]}")
-    return "${pipe_status[0]}"
+    knit_framed_run "$@"
 }
 
 # ------------------------------------------------------------------------------

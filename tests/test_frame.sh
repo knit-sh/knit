@@ -48,3 +48,24 @@ setup() {
     [ "$status" -eq 0 ]
     [[ "$output" == *hello* ]]
 }
+
+@test "knit_framed_run keeps the trace file when the frame consumer stops reading" {
+    _KNIT_TRACE_FILE=""
+    # A frame that exits at once without draining its input. In the old
+    # "command | tee TRACE | frame" form this killed tee with SIGPIPE before it
+    # flushed and blanked the trace; now the command writes the file directly,
+    # so output written after the frame is gone must still reach the trace.
+    knit_framed() { return 0; }
+    knit_framed_run "t" bash -c 'sleep 0.3; echo durable-line'
+    [ -n "${_KNIT_TRACE_FILE}" ]
+    grep -q "durable-line" "${_KNIT_TRACE_FILE}"
+    rm -f "${_KNIT_TRACE_FILE}"
+}
+
+@test "knit_framed_run reports the command's status even when the frame dies" {
+    # The exit status comes from the command via wait, not from a SIGPIPE on the
+    # frame, so a dead frame cannot mask or fake the command's result.
+    knit_framed() { return 0; }
+    run knit_framed_run "t" bash -c 'sleep 0.2; exit 5'
+    [ "$status" -eq 5 ]
+}
