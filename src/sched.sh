@@ -696,9 +696,10 @@ _knit_sched_wait() {
 #
 # Dispatch to the configured backend's status query, which asks the scheduler
 # for the true current state of a submitted job and returns a normalized verdict.
-# Used by job reconcile to correct job rows that are stuck at running/submitting
-# because a hard SIGKILL prevented the compute-side kill trap from recording the
-# terminal state (see src/job_cli.sh _knit_job_reconcile_apply).
+# Used by job reconcile to correct job rows that are stuck at
+# running/submitting/submitted because a hard SIGKILL prevented the compute-side
+# kill trap from recording the terminal state, or the scheduler flushed a queued
+# job without running it (see src/job_cli.sh _knit_job_reconcile_apply).
 #
 # The verdict is one of: running (job is still active), completed (job exited
 # cleanly), killed (job was terminated by a signal or timeout, or the scheduler

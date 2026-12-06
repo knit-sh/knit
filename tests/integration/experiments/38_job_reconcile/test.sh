@@ -234,4 +234,22 @@ for w in "${live_subs[@]}"; do
     wait_killed "${w}" || fail "cancelled live sub-job ${w:0:8} did not reach a terminal state"
 done
 
+# ==========================================================================
+# 5. A job stranded at "submitted" whose queue entry vanished is reconciled.
+# ==========================================================================
+# Simulate a job the scheduler accepted into its queue (state "submitted", with
+# a real .job.id) but then flushed without running — e.g. a maintenance drain or
+# an admin qdel/scancel of the pending queue. r2 is a finished job with a real
+# .job.id, so forcing its row to "submitted" reproduces exactly that: a
+# submitted row whose scheduler record is gone. Reconcile must move it off
+# submitted to a terminal state.
+set_state "${r2}" "submitted"
+check_eq "$(state_of "${r2}")" "submitted" "r2 state forced to submitted (queued job that vanished)"
+
+./experiment.sh job reconcile --group reconcile
+r2_state="$(state_of "${r2}")"
+[[ "${r2_state}" != "submitted" ]] \
+    && __assert_pass "job reconcile moved r2 out of submitted (got: ${r2_state})" \
+    || { printf 'FAIL: r2 is still stranded at submitted after reconcile\n' >&2; exit 1; }
+
 assert_summary

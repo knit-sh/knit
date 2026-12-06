@@ -146,6 +146,52 @@ _make_jobdir() {
     [ "$(_job_state "r1")" = "killed" ]
 }
 
+# ---------- submitted rows (vanished from the scheduler's queue) ----------
+
+@test "reconcile_apply leaves a submitted row queued when scheduler still has it" {
+    # A submitted job the scheduler still holds is reported as running (pending
+    # and queued both map to the running verdict), so the row is left alone.
+    _seed_job "q1" "submitted"
+    _make_jobdir "q1" "42"
+    _knit_sched_status() { local -n __r=$1; __r="running"; }
+    _knit_job_reconcile_apply "false" "" "" ""
+    [ "$(_job_state "q1")" = "submitted" ]
+}
+
+@test "reconcile_apply moves a submitted row to killed when it vanished from the queue" {
+    # The scheduler flushed the queued job without running it (maintenance drain,
+    # admin qdel/scancel): no record ⇒ unknown ⇒ killed.
+    _seed_job "q1" "submitted"
+    _make_jobdir "q1" "42"
+    _knit_sched_status() { local -n __r=$1; __r="unknown"; }
+    _knit_job_reconcile_apply "false" "" "" ""
+    [ "$(_job_state "q1")" = "killed" ]
+}
+
+@test "reconcile_apply skips submitted row with no launcher id when no --id given" {
+    # submit writes state=submitted a moment before it writes .job.id, so a
+    # submitted row with no .job.id is a dispatch in progress; do not touch it.
+    _seed_job "q1" "submitted"
+    _make_jobdir "q1"
+    _knit_sched_status() { local -n __r=$1; __r="killed"; }
+    _knit_job_reconcile_apply "false" "" "" ""
+    [ "$(_job_state "q1")" = "submitted" ]
+}
+
+@test "reconcile_apply treats submitted row with no launcher id as killed when --id given" {
+    _seed_job "q1" "submitted"
+    _make_jobdir "q1"
+    _knit_sched_status() { local -n __r=$1; __r="killed"; }
+    _knit_job_reconcile_apply "false" "q1" "" ""
+    [ "$(_job_state "q1")" = "killed" ]
+}
+
+@test "reconcile_set_state updates a submitted row to the new state" {
+    _seed_job "q1" "submitted"
+    _knit_job_reconcile_set_state "q1" "killed"
+    [ "$(_job_state "q1")" = "killed" ]
+}
+
 # ---------- selectors ----------
 
 @test "reconcile_apply --id selects only the named job" {
