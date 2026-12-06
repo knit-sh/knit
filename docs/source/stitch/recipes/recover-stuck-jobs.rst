@@ -2,7 +2,7 @@
    title: Recover jobs stuck at running
    categories: jobs
    order: 70
-   description: Correct jobs that a hard SIGKILL left stuck at running/submitting to their true terminal state, then retry them.
+   description: Correct jobs that a hard SIGKILL or a flushed queue left stuck at running/submitting/submitted to their true terminal state, then retry them.
    apis: job:reconcile, submit:drain
 
 When a compute node crashes, runs out of memory, or a drainer process is
@@ -12,18 +12,27 @@ compute-side kill trap has no chance to run, so the job's database row stays
 touch it, because both require a terminal state (``killed`` / ``failed``) before
 they re-queue a row.
 
-``job reconcile`` bridges the gap. It walks every ``running`` or ``submitting``
-row in the database, reads the per-job ``.job.id`` file that the scheduler
-assigned at dispatch time, and asks the scheduler for the job's true fate. The
-verdict drives a state correction:
+A second way a row strands is at ``submitted``: the scheduler accepted the job
+into its queue but then flushed it without ever running it --- the machine
+enters maintenance and the queue is drained, or an admin ``qdel``/``scancel``\ s
+the pending jobs. The job never ran, never failed, and no kill trap fired, so
+the row sits at ``submitted`` forever.
 
-- **running** --- the job is genuinely alive; the row is left unchanged.
+``job reconcile`` bridges both gaps. It walks every ``running``, ``submitting``,
+or ``submitted`` row in the database, reads the per-job ``.job.id`` file that the
+scheduler assigned at dispatch time, and asks the scheduler for the job's true
+fate. The verdict drives a state correction:
+
+- **running** --- the job is genuinely alive (a queued or pending job counts as
+  alive too, so a ``submitted`` job still waiting in the queue is left here);
+  the row is left unchanged.
 - **completed** / **failed** / **killed** --- the row is updated to match.
 - **unknown** (no scheduler record) --- the row is moved to ``killed`` (a job
-  the scheduler cannot confirm active is not a success).
+  the scheduler cannot confirm active is not a success). This is what clears a
+  ``submitted`` job the scheduler flushed from its queue.
 
-The write is conditional (``WHERE state IN ('running','submitting')``), so a
-kill trap that fires concurrently always wins a close race.
+The write is conditional (``WHERE state IN ('running','submitting','submitted')``),
+so a kill trap that fires concurrently always wins a close race.
 
 Run it by group to scope it to a single sweep, or without a selector to walk
 the entire database:

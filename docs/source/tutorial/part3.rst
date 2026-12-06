@@ -390,7 +390,9 @@ The pilot body handles this in three moves, which is why it is written the way i
 is:
 
 #. ``job reconcile`` asks the scheduler the true fate of every ``running`` /
-   ``submitting`` job in the group and corrects the stranded rows to ``killed``.
+   ``submitting`` / ``submitted`` job in the group and corrects the stranded rows
+   to ``killed`` (this catches both a job hard-killed mid-run and one the
+   scheduler flushed from its queue before it ever started).
 #. ``job reset`` moves those ``killed`` jobs back to ``prepared``, so they are
    eligible to run again.
 #. ``submit drain`` drains the whole ``prepared`` set --- the recovered jobs plus

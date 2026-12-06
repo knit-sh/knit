@@ -638,10 +638,10 @@ _knit_job_reset() {
 # @fn _knit_job_reconcile_set_state()
 #
 # Update a job row to a new state using a conditional SQL UPDATE that only
-# matches rows still in an active state (running or submitting). This guard
-# prevents a reconcile write from overwriting a terminal state that the job's
-# own kill trap wrote a moment earlier: whichever writer runs second finds the
-# row already left active states and makes no change.
+# matches rows still in an active state (running, submitting, or submitted).
+# This guard prevents a reconcile write from overwriting a terminal state that
+# the job's own kill trap wrote a moment earlier: whichever writer runs second
+# finds the row already left active states and makes no change.
 #
 # Route through _knit_sqlite3_write (the flock serializer) so the conditional
 # check and the write are atomic with respect to other concurrent writers.
@@ -662,24 +662,29 @@ _knit_job_reconcile_set_state() {
     _knit_timestamp_now ended_ts
     _knit_sql_escape esc_ended "${ended_ts}"
     _knit_sqlite3_write \
-        "UPDATE jobs SET state = '${esc_state}', ended_at = '${esc_ended}' WHERE id = '${esc_id}' AND state IN ('running','submitting');"
+        "UPDATE jobs SET state = '${esc_state}', ended_at = '${esc_ended}' WHERE id = '${esc_id}' AND state IN ('running','submitting','submitted');"
 }
 
 # ------------------------------------------------------------------------------
 # @fn _knit_job_reconcile_apply()
 #
 # Shared worker behind `job reconcile` and `submit drain --reconcile`. For each
-# job row in state running or submitting that matches the optional selectors,
-# ask the scheduler for the job's true state and move the row to the correct
-# terminal state when the scheduler confirms the job has stopped. A running
-# verdict leaves the row unchanged. An unknown verdict (the scheduler has no
-# record of a job the row calls active) is mapped to killed.
+# job row in state running, submitting, or submitted that matches the optional
+# selectors, ask the scheduler for the job's true state and move the row to the
+# correct terminal state when the scheduler confirms the job has stopped. A
+# running verdict leaves the row unchanged (the scheduler reports a pending or
+# queued job as running too, so a submitted job still in the queue is left
+# alone). An unknown verdict (the scheduler has no record of a job the row calls
+# active) is mapped to killed; this is what moves a submitted job the scheduler
+# flushed from its queue — e.g. a maintenance drain or an admin qdel/scancel —
+# off the stranded submitted state.
 #
 # The .job.id-less rule: when the job directory has no launcher id file, a
-# submitting row without an explicit --id is skipped with a warning (a live
-# drainer may be mid-dispatch); any other active row without a launcher id
-# (including a running row or a submitting row addressed by explicit --id) is
-# treated as unknown, which maps to killed.
+# submitting or submitted row without an explicit --id is skipped with a warning
+# (a dispatch may be in progress: submit writes state=submitted a moment before
+# it writes .job.id); any other active row without a launcher id (including a
+# running row or a row addressed by explicit --id) is treated as unknown, which
+# maps to killed.
 #
 # Each changed row is printed to stdout as "<id> <new_state>". Under dry-run the
 # same output is produced but no write is made. A summary count goes to stderr.
@@ -699,7 +704,7 @@ _knit_job_reconcile_apply() {
     _knit_db_sql_ident group_ident "group"
 
     local -a conds=()
-    conds+=("state IN ('running','submitting')")
+    conds+=("state IN ('running','submitting','submitted')")
     local esc
     if [[ -n "${sel_id}" ]]; then
         _knit_sql_escape esc "${sel_id}"
@@ -729,10 +734,10 @@ _knit_job_reconcile_apply() {
         if [[ ! -f "${jobdir}/.job.id" ]]; then
             if [[ -n "${sel_id}" ]]; then
                 verdict="unknown"
-            elif [[ "${row_state}" == "submitting" ]]; then
+            elif [[ "${row_state}" == "submitting" || "${row_state}" == "submitted" ]]; then
                 knit_warning \
-                    "Job \"%s\" is submitting with no launcher id; skipping (a drainer may be mid-dispatch)." \
-                    "${row_id}"
+                    "Job \"%s\" is %s with no launcher id; skipping (a dispatch may be in progress)." \
+                    "${row_id}" "${row_state}"
                 continue
             else
                 verdict="unknown"
@@ -767,9 +772,10 @@ _knit_job_reconcile_apply() {
 # @fn _knit_job_reconcile()
 #
 # Entry point for the `job reconcile` CLI command. For each job whose row is in
-# state running or submitting, ask the scheduler for its true fate and correct
-# the row to the right terminal state when the scheduler confirms the job has
-# stopped. A job the scheduler still reports as active is left unchanged.
+# state running, submitting, or submitted, ask the scheduler for its true fate
+# and correct the row to the right terminal state when the scheduler confirms
+# the job has stopped. A job the scheduler still reports as active (running, or
+# a submitted job still queued/pending) is left unchanged.
 #
 # With no selectors the command walks all active jobs. The id / group / type
 # selectors AND-ed together narrow the scope. An empty match is a no-op (not an
@@ -1243,7 +1249,7 @@ _knit_job_discover() {
     knit_done
 
     knit_register "job:reconcile" _knit_job_reconcile \
-        "Correct stuck running or submitting jobs to their true terminal state by querying the scheduler."
+        "Correct stuck running, submitting, or submitted jobs to their true terminal state by querying the scheduler."
     _knit_is_builtin
     knit_with_optional "id:string" "" "Reconcile only the job with this UUID."
     knit_with_optional "group:string" "" "Reconcile jobs in this group."
