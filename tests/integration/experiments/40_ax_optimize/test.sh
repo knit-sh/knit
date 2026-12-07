@@ -134,6 +134,15 @@ fi
 check_eq "$("${JQ}" -r '.trials_done' campaigns/conv/result.json)" "5" \
     "result.json records the full trial budget"
 
+# The winning configuration is recorded alongside the objective: the best trial's
+# x knob (qualified "quad.x") lands in result.json, and "ax show" prints it on a
+# "config:" line so the best configuration is readable without a hand-written query.
+check_eq "$("${JQ}" -r '.best.parameters["quad.x"] != null' campaigns/conv/result.json)" "true" \
+    "result.json records the best trial's parameters"
+./experiment.sh ax show --campaign conv > ax-show.txt
+check_grep "^config:" ax-show.txt "ax show prints the winning configuration on a config line"
+check_grep "quad.x=" ax-show.txt "the config line names the searched axis (quad.x)"
+
 # Each trial carries a provenance "call" edge back to the campaign row. With
 # --max-inflight 1 (the default) and no interruption, there is exactly one edge per trial.
 check_eq "$(call_edges conv)" "5" \

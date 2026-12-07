@@ -17,7 +17,7 @@
 
 source knit.sh
 
-knit_import ax@v1.0.0
+knit_import ax@v1.1.0
 
 knit_set_program_description "knit-ax surrogate-model (active-learning) integration test."
 

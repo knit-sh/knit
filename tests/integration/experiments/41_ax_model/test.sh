@@ -100,6 +100,12 @@ if grep -q "^best:" show.txt; then
 else
     __assert_pass "ax show printed no best line for a model campaign"
 fi
+# A model campaign has no optimum, so there is no winning configuration either.
+if grep -q "^config:" show.txt; then
+    fail "ax show printed a config line for a model campaign"
+else
+    __assert_pass "ax show printed no config line for a model campaign"
+fi
 check_grep "(model)" show.txt "ax show marks the objective as a model campaign"
 
 # ==========================================================================

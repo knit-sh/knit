@@ -534,11 +534,14 @@ The search is done; now let's read the answer back. ``ax show`` summarizes a cam
    trials:     40/40
    seed:       1
    best:       78.4
+   config:     train.activation=gelu, train.base_channels=64, train.batch_size=128, train.dropout=0.1, train.kernel_size=3, train.lr=0.0123, train.num_blocks=4, train.residual=true
    opt-id:     tune
    command:    submit --setup cnnenv -- train --data cifar --num-blocks @domain ...
 
-``ax show`` stops at the campaign's best *score*. To see which architectures ran
-and how they compare, the experiment ships an ``inspect`` command, to answer the common
+The ``config:`` line reports the winning configuration --- the axis values that
+produced the best score --- so the campaign's best architecture is readable
+straight from the summary. To see which architectures ran and how they *compare*,
+not just the winner, the experiment ships an ``inspect`` command, to answer the common
 "rank the runs" question. It uses a ``knit query graph`` Cypher query to rank one
 group's runs --- a sweep group like ``grid`` or a campaign name like ``tune`` ---
 by validation accuracy, each with its parameters:
