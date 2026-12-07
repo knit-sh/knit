@@ -54,17 +54,28 @@ SQLITE="${WORKDIR}/.knit/sqlite/bin/sqlite3"
 export __ASSERT_SQLITE3="${SQLITE}"
 DB="${WORKDIR}/.knit/knit.db"
 
+# @fn db()
+# Run one statement against the experiment database with a busy timeout, so a
+# read or write that lands while the pilot sub-tree is tearing down (its daemon
+# and sub-jobs still writing state transitions after a `job cancel`) waits the
+# lock out instead of erroring "database is locked" and aborting under set -e.
+# Every direct sqlite3 access below routes through here, matching the busy
+# timeout the assert lib's check_sqlite already uses.
+db() {
+    "${SQLITE}" -cmd ".timeout 10000" "${DB}" "$1"
+}
+
 # @fn state_of()
 # The recorded lifecycle state of one job id.
 state_of() {
-    "${SQLITE}" "${DB}" "SELECT state FROM jobs WHERE id='$1';"
+    db "SELECT state FROM jobs WHERE id='$1';"
 }
 
 # @fn set_state()
 # Force a job's lifecycle state directly in the database, simulating what a
 # hard SIGKILL leaves behind when the kill trap cannot run.
 set_state() {
-    "${SQLITE}" "${DB}" "UPDATE jobs SET state='$2' WHERE id='$1';"
+    db "UPDATE jobs SET state='$2' WHERE id='$1';"
 }
 
 # @fn subjob_uuids_for_pilot()
@@ -74,12 +85,12 @@ set_state() {
 # the sub-jobs' jobs.id. Mirrors 36_pilot_job.
 subjob_uuids_for_pilot() {
     local pilot_uuid="$1" body_id
-    body_id=$("${SQLITE}" "${DB}" \
+    body_id=$(db \
         "SELECT target_id FROM __provenance__
          WHERE source_id='${pilot_uuid}' AND target_name='submit:campaign'
            AND edge_type='call';")
     [[ -n "${body_id}" ]] || return 0
-    "${SQLITE}" "${DB}" \
+    db \
         "SELECT target_id FROM __provenance__
          WHERE source_id='${body_id}' AND source_name='submit:campaign'
            AND target_name='submit' AND edge_type='call';"
