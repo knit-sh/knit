@@ -532,7 +532,7 @@ knit_with_optional "retry:string" "" \
 knit_with_optional "max-retries:integer" "" \
     "With --retry, skip a job whose retries count already reached this value."
 knit_with_flag "reconcile" \
-    "Correct stuck running or submitting jobs to their true terminal state before retrying and draining."
+    "Correct stuck running, submitting, or submitted jobs to their true terminal state before retrying and draining."
 knit_with_flag "stop-on-failure" \
     "Stop releasing new jobs after the first failed job." \
     --when '.max_inflight > 0'
@@ -553,9 +553,10 @@ knit_with_flag "show-progress" \
 # claims nothing. The exit status reflects whether any released job failed
 # (waiting modes).
 #
-# With --reconcile, jobs stuck at running or submitting (for example because a
-# hard SIGKILL prevented the kill trap from recording the terminal state) are
-# first corrected to their true terminal state by querying the scheduler
+# With --reconcile, jobs stuck at running, submitting, or submitted (for example
+# because a hard SIGKILL prevented the kill trap from recording the terminal
+# state, or the scheduler flushed a queued job without running it) are first
+# corrected to their true terminal state by querying the scheduler
 # (_knit_job_reconcile_apply), scoped to this drain's --type/--group. This runs
 # before --retry so newly-killed rows are eligible for re-queueing in the same
 # pass. --reconcile is skipped under --dry-run.
@@ -616,7 +617,7 @@ _knit_submit_drain() {
         return 0
     fi
 
-    # Reconcile pass: correct jobs stuck at running/submitting to their true
+    # Reconcile pass: correct jobs stuck at running/submitting/submitted to their true
     # terminal state. Runs first so that newly-killed rows are eligible for
     # --retry in the same pass. Drop stdout; only drain's own output reaches the
     # caller.
