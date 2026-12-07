@@ -518,17 +518,20 @@ _bootstrap_launcher_stubs() {
     local calls="${__TEST_TMPDIR}/calls" meta="${__TEST_TMPDIR}/meta"
     _bootstrap_launcher_stubs "${calls}" "${meta}"
     # Make the default-setup step fail: the metadata-store writes are still
-    # captured, but "knit setup" returns non-zero (as a real knit_fatal in the
-    # setup body would make the subshell exit non-zero).
+    # captured, but "knit setup" fatals in the subshell (prints its own message
+    # and returns non-zero, as a real knit_fatal in the setup body would).
     eval 'knit() {
         if [ "$1" = metadata ] && [ "$2" = store ]; then printf "%s\n" "$*" >> "'"${meta}"'"; return 0; fi
-        if [ "$1" = setup ]; then return 1; fi
+        if [ "$1" = setup ]; then knit_fatal "Setup \"default\" failed; removed \"x\"."; fi
         return 0
     }'
 
     run _knit_bootstrap --scheduler local --launcher none
     [ "$status" -ne 0 ]
-    [[ "$output" == *"default setup"* ]]
+    # The setup subshell already surfaced the failure; the parent must abort
+    # without repeating a second "Failed to instantiate the default setup." line.
+    [[ "$output" == *'Setup "default" failed'* ]]
+    [[ "$output" != *"Failed to instantiate the default setup"* ]]
     # The cleanup EXIT trap must remove the half-written prefix.
     [ ! -e "${_KNIT_PREFIX}" ]
 }

@@ -850,11 +850,14 @@ _knit_bootstrap() {
     knit_info "Instantiating the default setup..."
     # Run in a subshell so its exported KNIT_SETUP_PREFIX does not leak. A
     # subshell fatal (exit) does not propagate on its own, so check the status
-    # explicitly and fatal in the parent — otherwise a failed default setup would
+    # explicitly and abort the parent — otherwise a failed default setup would
     # be ignored, bootstrap would report success, and the cleanup EXIT trap would
-    # keep a half-written .knit.
+    # keep a half-written .knit. The setup machinery already fataled inside the
+    # subshell with a specific message and trace-file pointer, so abort with a
+    # plain exit (do not re-fatal) to avoid doubling that message; the EXIT trap
+    # still fires on exit and removes the half-written .knit.
     if ! ( knit setup --name default -- default ); then
-        knit_fatal "Failed to instantiate the default setup."
+        exit 1
     fi
 
     # Record the plugins the experiment imported: write the committed lockfile,
